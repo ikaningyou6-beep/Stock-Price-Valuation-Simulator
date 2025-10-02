@@ -1,0 +1,3234 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>個人開発経済分析シミュレータ</title>
+    <script src="https://cdn.tailwindcss.com">
+(function(){
+  const btn = document.getElementById('classicPresetBtn');
+  if (!btn) return;
+  btn.addEventListener('click', ()=>{
+    try{
+      // model weight
+      const w = document.getElementById('modelWeight');
+      if (w){ w.value = 1.2; w.dispatchEvent(new Event('input', {bubbles:true})); }
+      // q_scale slider (if exists via generated controls)
+      const qs = document.querySelector('input[id^="slider_q_scale"], input[name="q_scale"]');
+      if (qs){ qs.value = 1.2; qs.dispatchEvent(new Event('input', {bubbles:true})); }
+      // filter options
+      window.FilterOptions = window.FilterOptions || {};
+      window.FilterOptions.useRhoInFilter = false;
+      window.FilterOptions.gateMode = 'soft';
+      // notify
+      if (typeof DIAG !== 'undefined') DIAG.warn('preset', { name:'classic', useRhoInFilter:false, gateMode:'soft' });
+    }catch(e){ console.warn(e); }
+  });
+})();
+
+</script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-zoom/2.0.1/chartjs-plugin-zoom.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+    <style>
+        body { font-family: 'Inter', 'Noto Sans JP', sans-serif; }
+        .param-label {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.875rem;
+        }
+        .param-label .value {
+            font-weight: 600;
+            min-width: 40px;
+            text-align: right;
+        }
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 8px;
+            background: #334155; /* slate-700 */
+            border-radius: 4px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            background: #4f46e5;
+            cursor: pointer;
+            border-radius: 50%;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 16px;
+            height: 16px;
+            background: #4f46e5;
+            cursor: pointer;
+            border-radius: 50%;
+        }
+        .chart-container {
+            position: relative;
+            height: 340px;
+        }
+        @media (min-width: 1024px) { /* lg 以上 */
+          .chart-container { height: 420px; }
+        }
+        .modal {
+            position: fixed;
+            z-index: 50;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            background-color: rgba(0,0,0,0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal-content {
+            background-color: #1e293b; /* slate-800 */
+            margin: auto;
+            padding: 20px;
+            border: 1px solid #475569; /* slate-600 */
+            width: 80%;
+            height: 80%;
+            position: relative;
+            border-radius: 0.75rem;
+        }
+        .modal-chart-container {
+            width: 100%;
+            height: 100%;
+        }
+        .close-btn {
+            color: #aaa;
+            position: absolute;
+            top: 10px;
+            right: 25px;
+            font-size: 28px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .close-btn:hover,
+        .close-btn:focus {
+            color: #fff;
+            text-decoration: none;
+        }
+        details > summary { list-style: none; cursor: pointer;}
+        details > summary::-webkit-details-marker { display: none; }
+        details[open] .details-arrow { transform: rotate(180deg); }
+        .chart-container > canvas {
+            cursor: grab;
+        }
+        .chart-container > canvas:active {
+            cursor: grabbing;
+        }
+        .chart-toolbar {
+            display:flex; gap:.4rem; position:absolute; right:.75rem; top:.5rem; z-index:5;
+        }
+        .chart-toolbar button {
+            background:#0f172a; color:#e2e8f0; border:1px solid #334155; border-radius:.5rem;
+            padding:.25rem .5rem; font-size:.75rem; line-height:1; cursor:pointer;
+        }
+        .chart-toolbar button:hover { background:#1e293b; border-color:#475569; }
+        .chart-wrapper { position:relative; }
+        .chart-help {
+            position:absolute; left:.75rem; bottom:.5rem; background:rgba(2,6,23,.85);
+            color:#cbd5e1; padding:.35rem .5rem; border-radius:.5rem; border:1px solid #334155;
+            font-size:.7rem; display:none; z-index:4;
+        }
+        .chart-wrapper.show-help .chart-help{ display:block; }
+        .full-modal .modal-content{ width:96vw !important; height:94vh !important; }
+    </style>
+
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
+</head>
+<body class="bg-slate-900 text-slate-300">
+    <div class="container mx-auto p-4 max-w-7xl">
+        <header class="mb-4">
+            <h1 class="text-2xl font-bold text-slate-100">個人開発経済分析シミュレータ</h1>
+            <p id="subHeaderText" class="text-sm text-slate-400">マクロ経済と市場心理から資産価格の構造を読み解く</p>
+        </header>
+        
+        <!-- Overview Section -->
+        <div class="mb-6 bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-700">
+            <h2 class="text-xl font-semibold mb-2 text-white">シミュレータで何がわかるか？</h2>
+            <div class="text-sm text-slate-300 space-y-3">
+                <p>
+                    なぜ資産価格は、時に経済の「常識」からかけ離れた動きをするのでしょうか？ それは、価格が経済の<span class="font-bold text-cyan-400">実体（芯）</span>と、人々の<span class="font-bold text-rose-400">心理（仮面）</span>という二つの顔を持っているからです。
+                </p>
+                 <p>
+                    このシミュレータは、観測される価格という一つの現象から、その背後にある「芯」と「仮面」を分離して可視化します。あたかも楽曲からボーカルと伴奏を分離するように、価格変動の真のドライバーを探り、市場の構造を明らかにすることを目指します。
+                </p>
+                <p>
+                    この高度な分離作業のために、金融工学の分野で用いられる先進的な統計手法 <span class="font-bold text-amber-400">Unscented Kalman Filter (UKF)</span> を採用しています。これにより、「現在の価格はファンダメンタルズに対して割高か、割安か」「市場は楽観と悲観のどちらに傾いているか」といった問いに対し、データに基づいた洞察を得ることができます。
+                </p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            <!-- Controls Column -->
+            <aside class="lg:col-span-1 bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-700 h-fit">
+                <h2 class="text-lg font-semibold mb-4 text-white">コントロール</h2>
+
+                <div class="space-y-4 mb-6">
+                    <div class="space-y-2 mb-4">
+                      <label class="block text-sm text-slate-300">シンボル（例：トヨタ / 7203 / ^NKX）</label>
+                      <div class="grid grid-cols-3 gap-2">
+                        <input id="symbolInput" placeholder="トヨタ" class="col-span-2 bg-slate-700 text-slate-100 rounded-md px-3 py-2">
+                        <button id="fetchStooqBtn" class="bg-emerald-600 text-white font-bold rounded-lg px-4 py-2 text-sm">
+                          読込
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                        <label for="dataFile" class="block text-sm font-medium text-slate-300 mb-2">価格データ (CSV)</label>
+                        <input type="file" id="dataFile" accept=".csv" class="block w-full text-sm text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-500/10 file:text-indigo-400 hover:file:bg-indigo-500/20">
+                    </div>
+                     <!-- マクロCSV: date, CPI, RF, SPREAD, EARN -->
+                     <div class="mt-4">
+                        <label for="macroFile" class="block text-sm font-medium text-slate-300 mb-2">
+                          マクロ変数 (CSV)
+                        </label>
+                        <input type="file" id="macroFile" accept=".csv"
+                          class="block w-full text-sm text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-500/10 file:text-indigo-400 hover:file:bg-indigo-500/20">
+                          <!-- 1-2. CPI実質化トグル -->
+                          <label class="mt-3 inline-flex items-center gap-2 text-sm">
+                            <input id="toggleDeflate" type="checkbox" class="accent-indigo-500" checked>
+                            実質価格（CPIでデフレート）
+                          </label>
+                    </div>
+                    <!-- フィットモード切替 -->
+                    <div>
+                        <label for="fitMode" class="block text-sm font-medium text-slate-300 mb-2">フィットモード</label>
+                        <select id="fitMode" class="w-full bg-slate-700 text-slate-100 rounded-md px-3 py-2">
+                            <option value="track">厳密（観測追従）</option>
+                            <option value="balance" selected>バランス</option>
+                            <option value="smooth">滑らか（モデル優先）</option>
+                        </select>
+                    </div>
+                    <!-- フィルターアルゴリズム選択 -->
+                    <div>
+                        <label for="filterAlgo" class="block text-sm font-medium text-slate-300 mb-2">フィルター</label>
+                        <select id="filterAlgo" class="w-full bg-slate-700 text-slate-100 rounded-md px-3 py-2">
+                            <option value="ekf" disabled>EKF（現在無効）</option>
+                            <option value="ukf" selected>UKF（高精度）</option>
+                        </select>
+                    </div>
+                    <!-- モデル重み（カルマンゲインの土台を直接スケール） -->
+                    <div>
+                        <label class="block text-sm font-medium text-slate-300 mb-1">
+                            モデル重み α
+                        </label>
+                        <input id="modelWeight" type="range" min="0.8" max="2.0" step="0.05"
+                               class="w-full"
+                               value="1.2">
+                        <div class="text-xs text-slate-400 mt-1">
+                            <span>0.8（観測優先）</span>
+                            <span class="float-right">2.0（モデル優先）</span>
+                        </div>
+                    </div>
+                    <div class="flex space-x-2">
+                        <button id="runPauseBtn" class="w-full bg-indigo-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-indigo-700 transition-colors">分析開始</button>
+                        <button id="resetBtn" class="w-full bg-slate-700 text-slate-200 font-bold py-2 px-4 rounded-lg hover:bg-slate-600 transition-colors">リセット</button>
+                    </div>
+        <button id="classicPresetBtn" class="mt-2 w-full bg-slate-700 text-slate-200 font-bold py-2 px-3 rounded-lg hover:bg-slate-600">
+          外観プリセット（クラシック）
+        </button>
+        
+                    <!-- k期先予測 -->
+                    <div class="grid grid-cols-3 gap-2 items-end">
+                      <div class="col-span-2">
+                        <label for="forecastH" class="block text-sm font-medium text-slate-300 mb-1">予測ホライズン（期）</label>
+                        <input id="forecastH" type="number" min="1" max="36" value="6"
+                               class="w-full bg-slate-700 text-slate-100 rounded-md px-3 py-2">
+                      </div>
+                      <button id="forecastBtn"
+                              class="bg-cyan-600 text-white font-bold py-2 px-3 rounded-lg hover:bg-cyan-700">
+                        予測更新
+                      </button>
+                    </div>
+                    <button id="forecast2050Btn" class="mt-2 w-full bg-emerald-600 text-white font-bold py-2 px-3 rounded-lg hover:bg-emerald-700">
+                      2050年まで予測
+                    </button>
+                    <!-- Mispricing Meter -->
+                    <div id="mispricingCard" class="mt-6 bg-slate-900/50 p-4 rounded-xl border border-slate-700">
+                      <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-semibold text-white">Mispricing（割高/割安）</h3>
+                        <span id="mispricingConf" class="text-xs text-slate-400">—</span>
+                      </div>
+                      <div class="mt-2">
+                        <div class="h-3 w-full bg-slate-700 rounded-full overflow-hidden">
+                          <div id="mispricingBar" class="h-3 w-1/2 bg-slate-500"></div>
+                        </div>
+                        <div class="mt-2 text-xs text-slate-400 flex justify-between">
+                          <span>割安</span><span id="mispricingPct" class="font-mono text-slate-200">0.00%</span><span>割高</span>
+                        </div>
+                      </div>
+                    </div>
+                    <!-- Residual Summary -->
+                    <div id="innovSummary" class="mt-3 text-xs text-slate-400">
+                      直近12件: 残差sd — / lag1 —
+                    </div>
+                </div>
+
+                <h2 class="text-lg font-semibold mb-4 text-white">パラメーター設定</h2>
+                <div id="params" class="space-y-4">
+                    <!-- Parameters will be injected here by JS -->
+                </div>
+            </aside>
+
+            <!-- Charts Column -->
+            <main class="lg:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-700 hover:border-indigo-500 cursor-pointer transition-colors chart-wrapper" data-chart-key="price">
+                    <h3 class="text-lg font-semibold mb-2 text-white">価格チャート：モデルの思考プロセス</h3>
+                    <div class="chart-container">
+                        <canvas id="priceChart"></canvas>
+                    </div>
+                </div>
+                <div class="bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-700 hover:border-indigo-500 cursor-pointer transition-colors chart-wrapper" data-chart-key="vol">
+                    <h3 class="text-lg font-semibold mb-2 text-white">ボラティリティチャート：市場の熱量</h3>
+                    <div class="chart-container">
+                        <canvas id="volChart"></canvas>
+                    </div>
+                </div>
+                 <div class="bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-700 hover:border-indigo-500 cursor-pointer transition-colors chart-wrapper" data-chart-key="bias">
+                    <h3 class="text-lg font-semibold mb-2 text-white">市場心理プレミアムチャート：「仮面」の正体</h3>
+                    <div class="chart-container">
+                        <canvas id="biasChart"></canvas>
+                    </div>
+                </div>
+                <div class="bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-700 hover:border-indigo-500 cursor-pointer transition-colors chart-wrapper" data-chart-key="investor">
+                    <h3 class="text-lg font-semibold mb-2 text-white">情報投資家比率チャート：市場の理性</h3>
+                    <div class="chart-container">
+                        <canvas id="investorChart"></canvas>
+                    </div>
+                </div>
+                 <div class="bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-700 hover:border-indigo-500 cursor-pointer transition-colors chart-wrapper" data-chart-key="resid">
+                    <h3 class="text-lg font-semibold mb-2 text-white">モデル残差チャート：モデルの「驚き」</h3>
+                    <div class="chart-container">
+                        <canvas id="residChart"></canvas>
+                    </div>
+                </div>
+
+            <!-- Drawdown Chart -->
+            <div class="bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-700 hover:border-indigo-500 cursor-pointer transition-colors chart-wrapper" data-chart-key="dd">
+                <h3 class="text-lg font-semibold mb-2 text-white">ドローダウンチャート：下落の深さ</h3>
+                <div class="chart-container">
+                    <canvas id="ddChart"></canvas>
+                </div>
+            </div>
+            
+                <div class="bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-700 hover:border-indigo-500 cursor-pointer transition-colors chart-wrapper" data-chart-key="nis">
+                    <h3 class="text-lg font-semibold mb-2 text-white">NIS（正規化イノベーション）検定</h3>
+                    <div class="chart-container">
+                        <canvas id="nisChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-700 hover:border-indigo-500 cursor-pointer transition-colors chart-wrapper" data-chart-key="sharpe">
+                    <h3 class="text-lg font-semibold mb-2 text-white">ローリング・シャープレシオ：リスク調整リターン</h3>
+                    <div class="chart-container">
+                        <canvas id="sharpeChart"></canvas>
+                    </div>
+                </div>
+</main>
+        </div>
+        
+        <!-- Time Range Slider Section -->
+        <div id="sliderContainer" class="mt-6 bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-700 hidden">
+            <h2 class="text-xl font-semibold mb-4 text-white">表示期間の調整</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    <label for="startDateSlider" class="block text-sm font-medium text-slate-300 mb-1">表示開始日</label>
+                    <input type="range" id="startDateSlider" class="w-full" min="0" max="100" value="0">
+                    <span id="startDateLabel" class="text-sm text-slate-400 font-mono"></span>
+                </div>
+                <div>
+                    <label for="endDateSlider" class="block text-sm font-medium text-slate-300 mb-1">表示終了日</label>
+                    <input type="range" id="endDateSlider" class="w-full" min="0" max="100" value="100">
+                    <span id="endDateLabel" class="text-sm text-slate-400 font-mono"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Explanation Section -->
+        <div class="mt-6 bg-slate-800 p-6 rounded-xl shadow-sm border border-slate-700">
+            <h2 class="text-xl font-semibold mb-4 text-white">分析のヒント：8つのツールで市場を読み解く</h2>
+            <div class="space-y-10 text-slate-300 text-sm">
+
+                <div>
+                    <h3 class="font-semibold text-base mb-3 text-slate-100">1. グラフ（分析ツール）の役割</h3>
+                    <p class="mb-4">
+                        市場という複雑な事件を解決するため、私たちは8つの異なる分析ツール（グラフ）を使います。これらを組み合わせることで、価格変動の裏に隠された真実が見えてきます。
+                    </p>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-8">
+                        <div>
+                            <h4 class="font-semibold text-slate-200 mb-1">① 価格チャート：思考プロセスを追う</h4>
+                            <ul class="list-disc list-inside pl-2 space-y-2">
+                                <li><strong class="text-slate-400">現実の価格（灰）:</strong> これが私たちが解くべき「事件」そのものです。</li>
+                                <li><strong class="text-orange-400">モデルの予測（オレンジ）:</strong> モデルが昨日の情報だけで立てた「今日の価格の仮説」です。</li>
+                                <li><strong class="text-lime-400">モデルの結論（緑）:</strong> 今日の現実（灰）という「新たな証拠」を見て、仮説を修正した後の「最終的な分析結果」です。</li>
+                                <li><strong class="text-violet-400">中期的な見通し（紫の破線）:</strong> モデルが考える「将来こうなるであろう」という価格の着地点です。現実がこの線から大きく離れているほど、将来の価格修正が起こる可能性を示唆します。</li>
+                            </ul>
+                        </div>
+                        <div>
+                            <h4 class="font-semibold text-slate-200 mb-1">② ボラティリティチャート：市場の感情温度計</h4>
+                            <p>価格変動の激しさを「市場の感情の温度」として捉えます。温度が高いほど、市場は興奮（熱狂）または恐怖（パニック）状態にあることを示します。モデルによる推定値（緑）が、実績値（灰）よりも先に上昇し始めたら、モデルが水面下の不穏な空気を察知したサインかもしれません。</p>
+                        </div>
+                        <div>
+                            <h4 class="font-semibold text-slate-200 mb-1">③ 市場心理プレミアムチャート：「仮面」の正体を暴く</h4>
+                            <p>価格が、経済の基礎体力（ファンダメンタルズ）からどれだけ浮き沈みしているかを直接示します。<br>
+                            - <span class="text-rose-500"><strong>プラス圏で拡大:</strong> 市場が楽観という「仮面」をつけ、実力以上に評価されている（バブル）可能性。</span><br>
+                            - <span class="text-sky-500"><strong>マイナス圏で深掘り:</strong> 市場が悲観という「仮面」をつけ、実力以下に売り込まれている（パニック）可能性。</span><br>
+                            このグラフの反転は、市場心理の転換点を示します。</p>
+                        </div>
+                        <div>
+                            <h4 class="font-semibold text-slate-200 mb-1">④ 情報投資家比率チャート：群衆の理性を測る</h4>
+                            <p>市場参加者が、経済の「芯」を見て取引しているか、それとも噂や雰囲気に流されているかを推定します。<br>
+                            - <strong class="text-yellow-500">価格は上がっているのに、比率が低下:</strong> 熱狂に支えられた危険な上昇（バブルの兆候）。<br>
+                            - <strong class="text-teal-400">価格が下がっているのに、比率が上昇:</strong> 理性的な投資家が「売られすぎ」と判断し、買い支え始めたサイン（底値の可能性）。</p>
+                        </div>
+                         <div>
+                            <h4 class="font-semibold text-slate-200 mb-1">⑤ モデル残差チャート：モデルの「想定外」を見つける</h4>
+                            <p>モデルの予測がどれだけ外れたかを示します。いわばモデルにとっての「サプライズ」です。<br>
+                            - <strong>ゼロ近辺でランダムに推移:</strong> モデルは市場をうまく説明できています。<br>
+                            - <strong class="text-red-500">プラスまたはマイナスに偏り続ける:</strong> モデルが見落としている未知の要因（例えば、新たな技術革新や規制変更など）が存在するサイン。市場のルール自体が変わりつつある可能性を示唆します。</p>
+                        </div>
+                        <div>
+                            <h4 class="font-semibold text-slate-200 mb-1">⑥ ドローダウンチャート：下落の深さを測る</h4>
+                            <p>過去の高値からどれだけ下落したかを追跡することで、最大損失の深さを視覚化します。下落が深く、長引くほど、資産の耐性が弱いことを示します。価格が回復し始めるとドローダウンが減少し、底入れのサインとなります。</p>
+                        </div>
+                        <div>
+                            <h4 class="font-semibold text-slate-200 mb-1">⑦ NIS（正規化イノベーション）検定：モデル適合度の健康診断</h4>
+                            <p>モデルの予測誤差を統計的に検証します。縦軸は正規化イノベーション二乗で、一定の閾値（95%信頼区間）を超える点が多い場合、モデルが市場のダイナミクスを捉えきれていないことを示します。ランダムに1付近で推移していれば、仮定が妥当です。</p>
+                        </div>
+                        <div>
+                            <h4 class="font-semibold text-slate-200 mb-1">⑧ ローリング・シャープレシオ：リスク調整リターン</h4>
+                            <p>直近一定期間のリターンをボラティリティで割った「リスク対比パフォーマンス」を年率換算で表示します。<br>
+                            - <span class="text-lime-400"><strong>価格上昇とSharpeも上昇:</strong> リターンがリスクに見合った健全な上昇。</span><br>
+                            - <span class="text-rose-400"><strong>価格上昇とSharpeが低下:</strong> リスクが増大している裏付けの乏しい上昇。警戒サイン。</span><br>
+                            - <span class="text-sky-400"><strong>価格停滞や下落でSharpeが上昇:</strong> 損失が抑えられ、パフォーマンスの質が改善。中身は回復している可能性。</span></p>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <h3 class="font-semibold text-base mb-3 text-slate-100">2. 実践的な分析：チャート連携で市場シナリオを読む</h3>
+                    <p class="mb-4">各チャートを連携させて見ることで、市場の物語をより深く読み解くことができます。</p>
+                    <div class="space-y-6">
+                        <div class="bg-slate-900/50 p-4 rounded-lg">
+                            <h4 class="font-semibold text-amber-300 mb-2">シナリオA：バブルの兆候を探る</h4>
+                            <p class="mb-2">価格は上昇しているが、その中身は危うさを増している状態です。</p>
+                            <ul class="list-disc list-inside pl-2 space-y-1 text-xs">
+                                <li><strong class="text-slate-200">価格チャート:</strong> 実質価格（灰色）は上昇トレンド。</li>
+                                <li><strong class="text-rose-400">市場心理プレミアム:</strong> プラス圏で拡大傾向（熱狂による価格上乗せ）。</li>
+                                <li><strong class="text-sky-400">情報投資家比率:</strong> <span class="font-bold">低下傾向。</span>価格上昇がファンダメンタルズではなく、熱狂（非合理的な投資家）によって支えられていることを示唆する危険なサイン。</li>
+                                <li><strong class="text-amber-400">ボラティリティ:</strong> 低位安定、もしくは徐々に上昇。熱狂の裏でリスクが蓄積している可能性。</li>
+                            </ul>
+                        </div>
+                        <div class="bg-slate-900/50 p-4 rounded-lg">
+                            <h4 class="font-semibold text-cyan-300 mb-2">シナリオB：市場の底入れサイン</h4>
+                            <p class="mb-2">価格は低迷しているが、健全な買いが入り始めている状態です。</p>
+                            <ul class="list-disc list-inside pl-2 space-y-1 text-xs">
+                                <li><strong class="text-slate-200">価格チャート:</strong> 価格が下落後、横ばいか反発の兆し。</li>
+                                <li><strong class="text-rose-400">市場心理プレミアム:</strong> マイナス圏で底を打ち、ゼロに向かって回復傾向（過度な悲観が和らぐ）。</li>
+                                <li><strong class="text-sky-400">情報投資家比率:</strong> <span class="font-bold">上昇傾向。</span>「売られすぎだ」と判断した理性的な投資家が買い始めていることを示唆するポジティブなサイン。</li>
+                                <li><strong class="text-amber-400">ボラティリティ:</strong> 高い水準から低下傾向。市場が落ち着きを取り戻しつつある。</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <h3 class="font-semibold text-base mb-3 text-slate-100">3. パラメータ調整で分析の仮説を立てる</h3>
+                    <p class="mb-4">パラメータはモデルの「性格」を決めるツマミです。自分の相場観に合わせて調整し、何が起きるか試してみましょう。</p>
+                    <ul class="list-disc list-inside pl-2 space-y-3">
+                        <li><strong>「市場はもっと気まぐれなはずだ」と考えるなら…</strong><br>
+                        市場心理のノイズを表す <strong class="text-slate-200">`σb`</strong> を大きくしてみましょう。市場心理プレミアムがより激しく変動するようになります。</li>
+                        <li><strong>「バブルやパニックは長続きしない」と考えるなら…</strong><br>
+                        市場心理がゼロに戻る速さ <strong class="text-slate-200">`κb`</strong> (仮面の剥離速度)を大きくします。市場の「自浄作用」が早く働くモデルになります。</li>
+                        <li><strong>「投資家は価格と実体の乖離に敏感だ」と考えるなら…</strong><br>
+                          乖離が投資家の理性に与える影響 <strong class="text-slate-200">`ξx`</strong> (矛盾への感応度)を大きくします。価格が行き過ぎると、すぐに理性的な投資家が増え、是正が起きやすくなります。</li>
+                          <li><strong>「金利上昇は株価に大きなマイナスだ」という経済観を持つなら…</strong><br>
+                          ファンダメンタルズに対する金利感応度 <strong class="text-slate-200">`βr`</strong> のマイナス幅を大きくします。あなたのマクロ経済予測をモデルに反映できます。</li>
+                    </ul>
+                </div>
+
+                <details class="mt-6 bg-slate-900/50 rounded-lg">
+                    <summary class="p-3 font-semibold text-slate-200 flex justify-between items-center">
+                        <span>【上級者向け】数理モデルと全パラメータの詳細</span>
+                        <span class="transition-transform transform details-arrow">▼</span>
+                    </summary>
+                    <div class="p-4 border-t border-slate-700 space-y-6">
+                        <div>
+                            <h4 class="font-semibold text-base mb-2 text-slate-100">状態方程式（SDE）</h4>
+                            <p class="mb-2">4つの状態変数は、以下の確率微分方程式(SDE)に従って時間とともに変化します。これがモデルの「エンジン」です。</p>
+                            <div class="space-y-4">
+                                <div class="bg-slate-800 p-3 rounded-lg">
+                                    <strong class="text-cyan-400">① ファンダメンタル価値 $f_t$:</strong>
+                                    $$ df_t = (\mu_{f,t} - \frac{1}{2}v_t)dt + \sqrt{v_t}dW_{f,t} $$
+                                    <p class="text-xs mt-1">ここでドリフト項 $\mu_{f,t} = \underbrace{(\gamma_A x_t + \gamma_B(1-x_t))v_t}_{\text{リスクプレミアム}} + \underbrace{\mu_{macro,t}}_{\text{マクロ要因}} + \underbrace{\kappa_f(\ln(E_t) - f_t)}_{\text{利益への回帰}}$ です。</p>
+                                </div>
+                                <div class="bg-slate-800 p-3 rounded-lg">
+                                    <strong class="text-amber-400">② 分散 $v_t$:</strong>
+                                    $$ dv_t = \kappa_v(\theta_v(x_t) - v_t)dt + \sigma_v \sqrt{v_t}dW_{v,t} $$
+                                    <p class="text-xs mt-1">長期平均は $\theta_v(x_t) = \theta_v + \theta_{v1}x_t$ となり、$x_t$に依存します。</p>
+                                </div>
+                                <div class="bg-slate-800 p-3 rounded-lg">
+                                    <strong class="text-sky-400">③ 情報投資家比率 $x_t$:</strong>
+                                    $$ dx_t = (\lambda(1-2x_t) + \xi_x |b_t|)dt + \sigma_x \sqrt{x_t(1-x_t)} dW_{x,t} $$
+                                </div>
+                                 <div class="bg-slate-800 p-3 rounded-lg">
+                                    <strong class="text-rose-400">④ 市場心理 $b_t$:</strong>
+                                    $$ db_t = (\psi_b(1-x_t) - \kappa_b b_t)dt + \sigma_b dW_{b,t} $$
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <h4 class="font-semibold text-base mb-2 text-slate-100">全パラメータと数式上の役割</h4>
+                            <div class="p-4 border-t border-slate-700 text-xs space-y-3">
+                                <p><strong>ファンダメンタルズ ($f_t$) 関連:</strong></p>
+                                <ul class="list-disc list-inside pl-4 space-y-2">
+                                    <li><strong>β群 (マクロ感度):</strong> $df_t$ のドリフト内の、各マクロ変数（インフレ $\pi$, 金利 $r$ 等）に対する感応度係数。</li>
+                                    <li><strong>κf (利益回帰):</strong> $df_t$ のドリフト内で、ファンダメンタル価値 $f_t$ が長期的な利益水準 $\ln(E_t)$ に回帰する力。</li>
+                                    <li><strong>γA, γB (リスク回避度):</strong> $df_t$ のリスクプレミアム項 $(\gamma_A x_t + \gamma_B(1-x_t))v_t$ を構成する、各投資家タイプのリスクに対する嫌悪度。</li>
+                                </ul>
+                                <p class="mt-3"><strong>ボラティリティ ($v_t$) 関連:</strong></p>
+                                <ul class="list-disc list-inside pl-4 space-y-2">
+                                    <li><strong>κv (ボラ平均回帰速度):</strong> $dv_t$ のドリフト項 $\kappa_v(\cdot - v_t)$ の係数。</li>
+                                    <li><strong>θv (長期平均ボラ):</strong> $dv_t$ の長期平均項 $\theta_v(x_t) = \theta_v + \theta_{v1} x_t$ の基礎水準。</li>
+                                    <li><strong>θv1 (x→ボラ感応度):</strong> 長期平均ボラティリティが情報投資家比率 $x_t$ にどれだけ影響されるか。</li>
+                                    <li><strong>σv (ボラの変動):</strong> $dv_t$ の拡散項（ランダムな動き）の大きさ。</li>
+                                    <li><strong>ρ (株価とボラ相関):</strong> $dW_{f,t}$ と $dW_{v,t}$ の相関。価格下落時にボラティリティが上昇する効果をモデル化します。（注: シミュレーションでは有効ですが、フィルター推定時は安定性のためゼロと仮定しています）</li>
+                                </ul>
+                                 <p class="mt-3"><strong>市場心理 ($b_t$)・行動 ($x_t$) 関連:</strong></p>
+                                <ul class="list-disc list-inside pl-4 space-y-2">
+                                    <li><strong>κb (仮面の剥離速度):</strong> $db_t$ のドリフト内の自己回帰係数 $-\kappa_b b_t$。$b_t$がゼロに戻る速さ。</li>
+                                    <li><strong>ψb (群衆による増幅):</strong> $db_t$ のドリフト内で、非情報投資家の割合 $(1-x_t)$ が心理プレミアムを増幅させる度合い。</li>
+                                    <li><strong>λ (投資家タイプ切替):</strong> $dx_t$ のドリフト内で、$x_t$が0.5に回帰する速さ。</li>
+                                    <li><strong>ξx (矛盾への感応度):</strong> $dx_t$ のドリフト内で、市場の歪み $|b_t|$ が投資家を理性的 ($x_t$を増加)にさせる力。</li>
+                                    <li><strong>σb, σx (ノイズ):</strong> それぞれ$db_t$と$dx_t$の拡散項の大きさ。</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </details>
+                 <div id="err" class="mt-2 text-xs text-rose-400 font-mono"></div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Modal for expanding charts -->
+    <div id="chartModal" class="modal hidden">
+        <div class="modal-content">
+            <span id="closeModalBtn" class="close-btn">&times;</span>
+            <div class="modal-chart-container">
+                <canvas id="modalChartCanvas"></canvas>
+            </div>
+        </div>
+    </div>
+
+<script>
+    const errDiv = document.getElementById('err');
+    
+    // 構造化ログシステム
+    const Log = (() => {
+        const buf = [];
+        const max = 500;
+        const out = (lvl, msg, extra) => {
+            const rec = { t: new Date().toISOString(), lvl, msg: String(msg), extra };
+            buf.push(rec);
+            if (buf.length > max) buf.shift();
+            const el = errDiv;
+            const line = `[${rec.t}] ${lvl.toUpperCase()} ${rec.msg}`;
+            if (el) {
+                el.textContent = `${line}\n${el.textContent || ''}`;
+            } else {
+                if (lvl === 'error') console.error(rec); else console.log(rec);
+            }
+        };
+        window.addEventListener('error', e => {
+            out('error', e.message, { filename: e.filename, lineno: e.lineno, stack: e.error?.stack });
+        });
+        window.addEventListener('unhandledrejection', e => {
+            out('error', 'unhandledrejection', { reason: e.reason });
+        });
+        return {
+            info: (m, x) => out('info', m, x),
+            warn: (m, x) => out('warn', m, x),
+            error: (m, x) => out('error', m, x),
+            dump: () => JSON.parse(JSON.stringify(buf))
+        };
+    })();
+
+    // 数値安全性ヘルパー
+    const Eps = { tiny: 1e-12, diag: 1e-12, pos: 1e-18 };
+    function isFiniteNumber(x) {
+        return Number.isFinite(x) && !Number.isNaN(x);
+    }
+    function safeNumber(x, fallback = 0) {
+        return isFiniteNumber(x) ? x : (Log.warn('non-finite number', { x }), fallback);
+    }
+    function symmetrize(A) {
+        const n = A.length;
+        const B = A.map(row => row.slice());
+        for (let i = 0; i < n; i++) {
+            for (let j = i + 1; j < n; j++) {
+                const s = 0.5 * (safeNumber(A[i][j]) + safeNumber(A[j][i]));
+                B[i][j] = s;
+                B[j][i] = s;
+            }
+        }
+        return B;
+    }
+    function makeSPD(A) {
+        const n = A.length;
+        const B = symmetrize(A);
+        for (let i = 0; i < n; i++) {
+            if (!isFiniteNumber(B[i][i]) || B[i][i] < Eps.pos) {
+                B[i][i] = Eps.diag;
+            }
+        }
+        return B;
+    }
+    function safeLog(x) {
+        return Math.log(Math.min(1e300, Math.max(1e-300, x)));
+    }
+    function safeExp(x) {
+        return Math.exp(Math.min(700, Math.max(-700, x)));
+    }
+
+    // 観測の次元整合性確保
+    function shapeObsAndR(z_obs, R_used) {
+        const isR2 = Array.isArray(R_used) && Array.isArray(R_used[0]) && R_used.length === 2 && R_used[0].length === 2;
+        if (isR2) {
+            const z = Array.isArray(z_obs) && z_obs.length >= 2
+                ? [safeNumber(z_obs[0]), safeNumber(z_obs[1])]
+                : [safeNumber(Array.isArray(z_obs) ? z_obs[0] : z_obs), 0];
+            const R = [
+                [safeNumber(R_used[0][0], 1e-4), safeNumber(R_used[0][1], 0)],
+                [safeNumber(R_used[1][0], 0), safeNumber(R_used[1][1], 1e-4)]
+            ];
+            return { z, R };
+        } else {
+            const z = [safeNumber(Array.isArray(z_obs) ? z_obs[0] : z_obs)];
+            const r11 = Array.isArray(R_used)
+                ? (Array.isArray(R_used[0]) ? R_used[0][0] : R_used[0])
+                : R_used;
+            const R = [[safeNumber(r11, 1e-4)]];
+            return { z, R };
+        }
+    }
+
+    // NISベースの測定ゲーティング
+    const ChiSqGate = { 1: 3.841458820694124, 2: 5.991464547107979 };
+    function nisGate(v, S) {
+        const d = v.length;
+        let Sinv = null;
+        if (d === 1) {
+            const s00 = safeNumber(S?.[0]?.[0], 1e-8);
+            Sinv = [[1 / s00]];
+        } else if (d === 2) {
+            Sinv = inv2x2(makeSPD(S));
+        }
+        if (!Sinv) return false;
+        let vtSinv = 0;
+        if (d === 1) {
+            vtSinv = v[0] * Sinv[0][0] * v[0];
+        } else {
+            vtSinv = v[0] * (Sinv[0][0] * v[0] + Sinv[0][1] * v[1]) +
+                     v[1] * (Sinv[1][0] * v[0] + Sinv[1][1] * v[1]);
+        }
+        const thr = ChiSqGate[d] || ChiSqGate[1];
+        return vtSinv > thr;
+    }
+
+// 観測の形整え＋フォールバック込みの安全なアップデート
+function safeUpdateWithGate(m_pred, P_pred, z_obs, dt, p, R_used) {
+    try {
+        const shaped = shapeObsAndR(z_obs, R_used);
+        // ここではゲートは行わず、上位の updateWithGating() に委譲
+        return UKF.update(m_pred, P_pred, shaped.z, dt, p, shaped.R);
+    } catch (e) {
+        try {
+            const z = Array.isArray(z_obs) ? z_obs : [z_obs];
+            return UKF.update(m_pred, P_pred, z, dt, p, R_used);
+        } catch (e2) {
+            if (typeof Log !== 'undefined' && Log.warn) Log.warn('safeUpdateWithGate fallback failed', { e, e2 });
+            return { m: m_pred, P: P_pred };
+        }
+    }
+}
+
+    
+    function updateWithGating(pred, z, dt, p, R) {
+        try {
+            const proj = UKF.projectObs(pred.m, pred.P, dt, p, R);
+            const nDim = z.length;
+            const resid = z.map((zi, i) => safeNumber(zi) - safeNumber(proj.zp[i]));
+            if (nisGate(resid, proj.S)) {
+                Log.warn('measurement gated (NIS too large)', { resid, S: proj.S });
+                return { m: pred.m, P: pred.P, gated: true };
+            }
+        } catch (e) {
+            Log.warn('nisGate error', { e });
+        }
+        const upd = safeUpdateWithGate(pred.m, pred.P, z, dt, p, R);
+        if (upd && upd.m && upd.P) return upd;
+        return { m: pred.m, P: pred.P };
+    }
+
+    // 堅牢なネットワークフェッチヘルパー
+    async function fetchWithTimeout(url, { timeoutMs = 8000, signal } = {}) {
+        const ctrl = new AbortController();
+        const id = setTimeout(() => ctrl.abort('timeout'), timeoutMs);
+        const combo = signal ? new AbortController() : null;
+        if (combo) signal.addEventListener('abort', () => combo.abort('outer abort'));
+        try {
+            const res = await fetch(url, { signal: combo ? combo.signal : ctrl.signal, cache: 'no-store' });
+            return res;
+        } finally {
+            clearTimeout(id);
+        }
+    }
+    
+    async function fetchCSVResilient(urls, { attempts = 3, timeoutMs = 8000 } = {}) {
+        let lastErr;
+        for (let i = 0; i < Math.min(attempts, urls.length); i++) {
+            const url = urls[i];
+            try {
+                const res = await fetchWithTimeout(url, { timeoutMs });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                let text = await res.text();
+                text = text.replace(/^\uFEFF/, '');
+                if (/^\s*</.test(text.slice(0, 10))) throw new Error('HTML returned (not CSV)');
+                const lines = text.split(/\r?\n/);
+                const firstHeader = lines.findIndex(l => /date/i.test(l) && /close/i.test(l));
+                if (firstHeader > 0) text = lines.slice(firstHeader).join('\n');
+                const head = (text.split(/\r?\n/)[0] || '').toLowerCase();
+                if (!(head.includes('date') && head.includes('close'))) throw new Error('CSV header mismatch');
+                return text;
+            } catch (e) {
+                lastErr = e;
+                Log.warn('fetch attempt failed', { url, attempt: i, err: e.message });
+                await new Promise(r => setTimeout(r, 200 * (i + 1) * (i + 1)));
+            }
+        }
+        Log.error('fetch failed: all attempts', { err: lastErr });
+        throw lastErr;
+    }
+
+    // CSV診断ヘルパー
+    function validateTimeseries(rows) {
+        let ok = true;
+        for (let i = 0; i < rows.length; i++) {
+            const r = rows[i];
+            const tNum = +r.date;
+            const price = r.price;
+            if (!isFiniteNumber(tNum) || !isFiniteNumber(price)) {
+                Log.warn('bad row', { i, row: r });
+                ok = false;
+            }
+            if (i > 0 && (+rows[i - 1].date > tNum)) {
+                Log.warn('non-monotonic time', { prev: rows[i - 1], curr: r });
+                ok = false;
+            }
+        }
+        return ok;
+    }
+    
+    function logCsvColumnDecision(columns) {
+        Log.info('CSV columns decided', columns);
+    }
+
+    // Chart.jsプラグイン登録
+    (function registerChartPlugins() {
+        try {
+            const Zoom = window['chartjs-plugin-zoom'];
+            const Annotation = window['chartjs-plugin-annotation'];
+            if (Zoom) Chart.register(Zoom); else Log.warn('zoom plugin not found');
+            if (Annotation) Chart.register(Annotation); else Log.warn('annotation plugin not found');
+        } catch (e) {
+            Log.warn('Chart.register failed', { e });
+        }
+    })();
+
+    // DOM要素
+    const paramControlsContainer = document.getElementById('params');
+    const runPauseBtn = document.getElementById('runPauseBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const dataFile = document.getElementById('dataFile');
+    const subHeaderText = document.getElementById('subHeaderText');
+    const sliderContainer = document.getElementById('sliderContainer');
+    const startDateSlider = document.getElementById('startDateSlider');
+    const endDateSlider = document.getElementById('endDateSlider');
+    const startDateLabel = document.getElementById('startDateLabel');
+    const endDateLabel = document.getElementById('endDateLabel');
+    const chartModal = document.getElementById('chartModal');
+    const closeModalBtn = document.getElementById('closeModalBtn');
+    const modalChartCanvas = document.getElementById('modalChartCanvas');
+    const fitModeSelect = document.getElementById('fitMode');
+    const modelWeightSlider = document.getElementById('modelWeight');
+    const filterAlgo = document.getElementById('filterAlgo');
+    const forecastBtn = document.getElementById('forecastBtn');
+    const forecastH = document.getElementById('forecastH');
+    const forecast2050Btn = document.getElementById('forecast2050Btn');
+    const toggleDeflate = document.getElementById('toggleDeflate');
+
+    // CSVパースヘルパー
+    function detectSep(firstLine){
+      if (firstLine.includes('\t')) return '\t';
+      if (firstLine.includes(';'))  return ';';
+      return ',';
+    }
+    
+    function splitSmart(line, sep){
+      if (sep === ',') {
+        return line.match(/(?<=^|,)(?:"[^"]*"|[^,]*)/g)?.map(s => s.replace(/^"|"$/g,'').trim()) ?? [line];
+      }
+      return line.split(sep).map(s => s.replace(/^"|"$/g,'').trim());
+    }
+
+    // グローバル状態
+    const getAlpha = () => parseFloat(modelWeightSlider.value || '1.0');
+    
+    // 修正：観測ノイズ行列の下限設定
+    let R_current = [
+      [0.00002, 0],      // 価格観測ノイズ^2（log価格）
+      [0, 0.0025]        // ボラ(σ)観測ノイズ^2
+    ];
+    
+    let modalChart = null;
+    let followTail = true;
+    let currentMacro = null;
+    let macro = { dates: [], cpi: [], rf: [], spread: [], earn: [] };
+    
+    // 修正：観測残差のEWMA学習に下限設定
+    let innovEWMA = { price: 1e-3, vol: 0.0025 };
+    
+    const robustObs = { enabled: true, nu: 5 };
+    const calib = { on: true, target: 0.95, gain: 0.35, scale: 1.0, avg: 0.95 };
+    
+    window.DIAG = window.DIAG || {
+      logs: [],
+      check(tag, ok, detail){ if(!ok){ console.warn(`[CHECK FAIL] ${tag}`, detail); this.logs.push({lvl:'check', tag, ok, detail}); } },
+      warn(tag, detail){ console.warn(`[DIAG WARN] ${tag}`, detail); this.logs.push({lvl:'warn', tag, detail}); }
+    };
+    
+    function ensureDiagOverlay(){
+      if (document.getElementById('diag-overlay')) return;
+      const el = document.createElement('div');
+      el.id = 'diag-overlay';
+      el.style.cssText = 'position:fixed;right:8px;bottom:8px;background:rgba(0,0,0,.6);color:#e2e8f0;padding:6px 8px;border-radius:6px;font:12px/1.2 system-ui;z-index:99999';
+      el.textContent = 'DIAG: ready';
+      document.body.appendChild(el);
+      const poke = (msg)=>{ el.textContent = msg; setTimeout(()=>{ el.textContent = 'DIAG: ready'; }, 2500); };
+      const _warn = DIAG.warn.bind(DIAG), _check = DIAG.check.bind(DIAG);
+      DIAG.warn = (tag, detail)=>{ _warn(tag, detail); poke(`WARN: ${tag}`); };
+      DIAG.check = (tag, ok, detail)=>{ _check(tag, ok, detail); if(!ok) poke(`FAIL: ${tag}`); };
+    }
+    
+    function runSelfDiagnostics(){
+      try {
+        if (typeof UKF.predict !== 'function' || typeof UKF.update !== 'function') {
+          DIAG.warn('ukf_missing', 'UKF functions missing');
+        }
+        if (typeof inv2x2 !== 'function') {
+          DIAG.warn('math_missing', 'inv2x2 missing');
+        }
+      } catch(e) {
+        console.error(e);
+      }
+    }
+    
+    function applyRobustAndCalib(R, S, residVec){
+      let R_used = R.map(row => row.slice());
+      if (calib.on) {
+        R_used = scaleMatrix(R_used, calib.scale);
+      }
+      if (robustObs.enabled) {
+        const m = residVec.length;
+        let d2 = 0;
+        if (m === 1) {
+          const sVal = Math.max(1e-12, S[0][0]);
+          d2 = residVec[0] * residVec[0] / sVal;
+        } else if (m === 2) {
+          const Sinv = inv2x2(S);
+          if (Sinv) {
+            const y0 = residVec[0], y1 = residVec[1];
+            d2 = y0*(Sinv[0][0]*y0 + Sinv[0][1]*y1) + y1*(Sinv[1][0]*y0 + Sinv[1][1]*y1);
+          }
+        }
+        const lam = (robustObs.nu + m) / (robustObs.nu + d2);
+        const scaleLam = 1 / Math.max(1e-6, lam);
+        R_used = scaleMatrix(R_used, scaleLam);
+      }
+      return R_used;
+    }
+
+    // NISモジュール（厳密）
+    const NIS = (() => {
+      'use strict';
+      const CHI2_95 = Object.freeze({
+        1: 3.841458820694124,
+        2: 5.991464547107979,
+        3: 7.814727903251179
+      });
+      
+      const sym = (M) => {
+        const n = M.length;
+        const A = Array.from({ length: n }, () => Array(n).fill(0));
+        for (let i = 0; i < n; i++) {
+          for (let j = 0; j < n; j++) {
+            A[i][j] = 0.5 * (M[i][j] + M[j][i]);
+          }
+        }
+        return A;
+      };
+      
+      function cholPD(A) {
+        const n = A.length;
+        const L = Array.from({ length: n }, () => Array(n).fill(0));
+        const S = sym(A.map(r => r.slice()));
+        const base = Math.max(1e-12, ...S.map((r, i) => Math.abs(r[i])));
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const jitter = Math.pow(10, -10 + 2 * attempt) * base;
+          let ok = true;
+          for (let i = 0; i < n; i++) {
+            for (let j = 0; j <= i; j++) {
+              let sum = 0;
+              for (let k = 0; k < j; k++) sum += L[i][k] * L[j][k];
+              if (i === j) {
+                const val = (S[i][i] + jitter) - sum;
+                if (!(val > 1e-18)) { ok = false; break; }
+                L[i][i] = Math.sqrt(val);
+              } else {
+                L[i][j] = (S[i][j] - sum) / L[j][j];
+              }
+            }
+            if (!ok) break;
+          }
+          if (ok) return L;
+        }
+        return null;
+      }
+      
+      const inv1x1 = (S) => {
+        const v = S?.[0]?.[0];
+        if (!(v > 1e-18)) return null;
+        return [[1 / v]];
+      };
+      
+      function inv2x2(S) {
+        if (!S || S.length !== 2 || S[0].length !== 2) return null;
+        const a = S[0][0], b = S[0][1], c = S[1][0], d = S[1][1];
+        let det = a * d - b * c, tries = 0;
+        while (!(Math.abs(det) > 1e-18) && tries < 5) {
+          const j = Math.pow(10, -12 + 2 * tries);
+          det = (a + j) * (d + j) - b * c;
+          tries++;
+        }
+        if (!(Math.abs(det) > 1e-18)) return null;
+        return [[d / det, -b / det], [-c / det, a / det]];
+      }
+      
+      function invSPD(S) {
+        const n = S.length;
+        if (n === 1) return inv1x1(S);
+        if (n === 2) return inv2x2(S);
+        const L = cholPD(S);
+        if (!L) return null;
+        const nDim = L.length;
+        const Linv = Array.from({ length: nDim }, () => Array(nDim).fill(0));
+        for (let i = 0; i < nDim; i++) {
+          Linv[i][i] = 1 / L[i][i];
+          for (let j = 0; j < i; j++) {
+            let sum = 0;
+            for (let k = j; k < i; k++) sum -= L[i][k] * Linv[k][j];
+            Linv[i][j] = sum / L[i][i];
+          }
+        }
+        const Sinv = Array.from({ length: nDim }, () => Array(nDim).fill(0));
+        for (let i = 0; i < nDim; i++) {
+          for (let j = 0; j < nDim; j++) {
+            let acc = 0;
+            for (let k = 0; k < nDim; k++) acc += Linv[k][i] * Linv[k][j];
+            Sinv[i][j] = acc;
+          }
+        }
+        return Sinv;
+      }
+      
+      function quadForm(y, A) {
+        let acc = 0;
+        for (let i = 0; i < y.length; i++) {
+          let row = 0;
+          for (let j = 0; j < y.length; j++) row += A[i][j] * y[j];
+          acc += y[i] * row;
+        }
+        return acc;
+      }
+      
+      function computeNIS(S, resid) {
+        const m = Array.isArray(resid) ? resid.length : 0;
+        if (!Array.isArray(S) || S.length !== m || m === 0) return { value: NaN, dof: m };
+        for (let i = 0; i < m; i++) {
+          if (!(S[i][i] > 1e-18)) S[i][i] = 1e-12;
+        }
+        const Sinv = invSPD(S);
+        if (!Sinv) return { value: NaN, dof: m };
+        const v = quadForm(resid, Sinv);
+        return { value: Number.isFinite(v) ? v : NaN, dof: m };
+      }
+      return Object.freeze({ computeNIS, CHI2_95 });
+    })();
+
+    function resetNISSeries() {
+      if (!charts?.nis?.data?.datasets) return;
+      charts.nis.data.datasets[0].data = [];
+      charts.nis.data.datasets[1].data = [];
+    }
+
+    function recordNIS(ms, Sfull, residP, residV) {
+      if (!charts?.nis?.data?.datasets) return;
+      const res = Number.isFinite(residV) ? [residP, residV] : [residP];
+      const m = res.length;
+      const S = (m === 2)
+        ? [[Sfull[0][0], Sfull[0][1]], [Sfull[1][0], Sfull[1][1]]]
+        : [[Sfull[0][0]]];
+      const out = NIS.computeNIS(S, res);
+      if (!Number.isFinite(out.value)) return;
+      const crit = NIS.CHI2_95[out.dof] ?? NIS.CHI2_95[1];
+      charts.nis.data.datasets[0].data.push({ x: ms, y: out.value });
+      charts.nis.data.datasets[1].data.push({ x: ms, y: crit });
+    }
+
+    // ドローダウンヘルパー
+    function pushDrawdownPoint(tMs, price) {
+      try {
+        if (!charts?.dd?.data?.datasets) return;
+        if (pushDrawdownPoint.peak === undefined || price > pushDrawdownPoint.peak) {
+          pushDrawdownPoint.peak = price;
+        }
+        const dd = (price / pushDrawdownPoint.peak - 1) * 100;
+        charts.dd.data.datasets[0].data.push({ x: tMs, y: dd });
+      } catch (e) {
+        console.warn('pushDrawdownPoint failed', e);
+      }
+    }
+
+    function resetDrawdownPeak() {
+      pushDrawdownPoint.peak = undefined;
+    }
+
+    function updateCalibration(hit){
+      if (!calib.on) return;
+      calib.avg = 0.99 * calib.avg + 0.01 * hit;
+      const factor = Math.exp(calib.gain * (calib.target - calib.avg));
+      calib.scale = Math.max(0.5, Math.min(2.0, calib.scale * factor));
+    }
+ 
+    // モデルパラメータと状態
+    const controls = {};
+    const paramConfig = {
+        kappa_v: { label: 'κv (ボラ平均回帰)', min: 0.4, max: 1.2, step: 0.01, value: 0.8 },
+        theta_v: { label: 'θv (長期平均ボラ)', min: 0.01, max: 0.05, step: 0.001, value: 0.022 },
+        theta_v1: { label: 'θv1 (x→ボラ感応度)', min: -0.05, max: 0.10, step: 0.005, value: 0.02 },
+        sigma_v: { label: 'σv (ボラの変動)', min: 0.3, max: 1.0, step: 0.01, value: 0.5 },
+        rho: { label: 'ρ (株価とボラ相関)', min: -0.8, max: -0.5, step: 0.01, value: -0.6 },
+        gamma_A: { label: 'γA (情報投資家のリスク回避)', min: 2, max: 4, step: 0.1, value: 3.0 },
+        gamma_B: { label: 'γB (非情報投資家のリスク回避)', min: 1.5, max: 3, step: 0.1, value: 2.5 },
+        lambda: { label: 'λ (投資家タイプ切替)', min: 0.2, max: 0.8, step: 0.01, value: 0.4 },
+        kappa_b: { label: 'κb (仮面の剥離速度)', min: 0.3, max: 1.0, step: 0.01, value: 0.6 },
+        psi_b: { label: 'ψb (群衆による補充)', min: 0.05, max: 0.2, step: 0.005, value: 0.05 },
+        xi_x: { label: 'ξx (矛盾への感応度)', min: 0.2, max: 0.8, step: 0.01, value: 0.6 },
+        sigma_x: { label: 'σx (理性ノイズ)', min: 0.01, max: 0.3, step: 0.01, value: 0.05 },
+        sigma_b: { label: 'σb (仮面のノイズ)', min: 0.05, max: 0.2, step: 0.005, value: 0.08 },
+        beta_pi:    { label: 'βπ (インフレ感度)',    min: 0.5, max: 1.5,  step: 0.05, value: 1.2 },
+        beta_r:     { label: 'βr (実質金利感度)',    min: -1.5, max: -0.3,  step: 0.05, value: -1.5 },
+        beta_sp:    { label: 'βsp (クレジット感度)', min: -1.2, max: 0.2,  step: 0.05, value: -0.5 },
+        beta_g:     { label: 'βg (利益成長感度)',    min: 0.5, max: 2.5,  step: 0.05, value: 1.0 },
+        kappa_f:    { label: 'κf (芯→利益トレンド回帰)', min: 0.05, max: 0.4, step: 0.01, value: 0.10 },
+        eta_obs: { label: 'η (観測反映率)', min: 0.25, max: 0.6, step: 0.01, value: 0.30 },
+
+        q_scale:{ label: 'Q拡張(モデル自律性)', min: 1, max: 3, step: 0.1, value: 1.2 }
+    };
+
+    // 修正：状態の一貫性を保つ - logS_coreとbを分離して管理
+    let state = { logS_core: Math.log(100), v: paramConfig.theta_v.value, x: 0.2, b: 0.0 };
+    let estimatedState = { ...state };
+    let covarianceMatrixP = [
+        [0.01, 0, 0, 0],
+        [0, 0.01, 0, 0],
+        [0, 0, 0.05, 0],
+        [0, 0, 0, 0.01]
+    ];
+
+    // シミュレーション制御
+    let isRunning = false;
+    
+    
+
+    // ---- Filter behavior options ----
+    window.FilterOptions = window.FilterOptions || {
+      gateMode: 'soft',        // 'soft' inflates R when NIS is large; 'hard' rejects
+      useRhoInFilter: false    // do not use price-vol correlation in filter by default
+    };
+    
+// Reservoir to accumulate forecast samples per horizon (bounded for memory)
+    let forecastReservoir = [];
+let isRealDataMode = false;
+    let time = 0;
+    let dt = 1 / 252;
+    let frameCounter = 0;
+    const UPDATE_EVERY = 5;
+
+    // 実データストレージ
+    let realData = {
+        dates: [],
+        prices: [],
+        rvs: [],
+        annualizedRvs: []
+    };
+
+    // チャート
+    const charts = {};
+    window.charts = charts;
+    const MAX_POINTS = 5000;
+    function capDatasets(chart) {
+        chart.data.datasets.forEach(ds => {
+            if (ds.data.length > MAX_POINTS) {
+                ds.data.splice(0, ds.data.length - MAX_POINTS);
+            }
+        });
+    }
+
+    // 初期化
+    document.addEventListener('DOMContentLoaded', () => {
+        setupControls();
+        initCharts();
+        window.renderMathInElement && renderMathInElement(document.body, {
+             delimiters: [
+                 {left: "$$", right: "$$", display: true},
+                 {left: "$", right: "$", display: false}
+             ],
+             throwOnError: false
+        });
+        Promise.resolve(document.fonts?.ready).finally(() => {
+            Object.values(charts).forEach(c => c?.resize());
+        });
+        window.addEventListener('load', () => {
+            Object.values(charts).forEach(c => c?.resize());
+        });
+        initForMode();
+        setupEventListeners();
+    });
+    
+    // ヘルパー関数
+    function clamp(x, a, b){ return Math.max(a, Math.min(b, x)); }
+    function safe(arr, i, def=0){ return (Array.isArray(arr) && Number.isFinite(arr[i])) ? arr[i] : def; }
+    function pctFromLog(b){ return (Math.exp(b)-1)*100; }
+    function getVarB(P){
+      try { const v = P?.[3]?.[3]; return Number.isFinite(v) && v>0 ? v : 0; } catch { return 0; }
+    }
+    function rollingQuantiles(values, win=120, qLow=0.15, qHigh=0.85){
+      const out = { low: null, high: null };
+      if (!Array.isArray(values) || values.length < 2) return out;
+      const src = values.slice(-win);
+      const srt = src.slice().sort((a,b)=>a-b);
+      const ql = srt[Math.floor(srt.length*qLow)];
+      const qh = srt[Math.floor(srt.length*qHigh)];
+      return { low: ql, high: qh };
+    }
+
+    function setupControls() {
+        for (const [key, config] of Object.entries(paramConfig)) {
+            const container = document.createElement('div');
+            const label = document.createElement('label');
+            label.htmlFor = key;
+            label.className = 'param-label';
+            label.innerHTML = `<span>${config.label}</span><span class="value" id="${key}-value">${config.value}</span>`;
+            const slider = document.createElement('input');
+            slider.type = 'range';
+            slider.id = key;
+            slider.min = config.min;
+            slider.max = config.max;
+            slider.step = config.step;
+            slider.value = config.value;
+            slider.className = 'w-full mt-1 param-slider';
+            container.appendChild(label);
+            container.appendChild(slider);
+            if (config.description) {
+                const desc = document.createElement('p');
+                desc.className = 'text-xs text-slate-500 mt-1';
+                desc.textContent = config.description;
+                container.appendChild(desc);
+            }
+            paramControlsContainer.appendChild(container);
+            controls[key] = slider;
+        }
+    }
+
+    function setupEventListeners() {
+        Object.keys(paramConfig).forEach(key => {
+            controls[key].addEventListener('input', (e) => {
+                document.getElementById(`${key}-value`).textContent = e.target.value;
+                 if (!isRealDataMode) {
+                     if (isRunning) toggleRun();
+                     initForMode();
+                 } else {
+                     recomputeFullAnalysis();
+                 }
+            });
+        });
+        
+        toggleDeflate.addEventListener('change', () => {
+             if (isRealDataMode && !isRunning) {
+                 recomputeFullAnalysis();
+             }
+        });
+
+        runPauseBtn.addEventListener('click', toggleRun);
+        resetBtn.addEventListener('click', () => reset(true));
+        
+        document.querySelectorAll('.chart-wrapper').forEach(el => {
+            el.addEventListener('click', (e) => {
+                const chartKey = e.currentTarget.dataset.chartKey;
+                if (chartKey && charts[chartKey]) openModal(chartKey);
+            });
+        });
+        closeModalBtn.addEventListener('click', closeModal);
+        chartModal.addEventListener('click', (e) => {
+            if (e.target === chartModal) closeModal();
+        });
+
+        document.getElementById('fetchStooqBtn').addEventListener('click', fetchFromStooq);
+
+        dataFile.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (event) => parseCsvFromText(event.target.result, file.name);
+            reader.onerror = () => {
+                const readerSjis = new FileReader();
+                readerSjis.onload = (event) => parseCsvFromText(event.target.result, file.name);
+                readerSjis.onerror = () => {
+                     errDiv.textContent = '[ERROR] ファイルの読み込みに失敗しました (UTF-8, Shift_JIS)。';
+                };
+                readerSjis.readAsText(file, 'shift_jis');
+            };
+            reader.readAsText(file, 'utf-8');
+        });
+
+        const macroFile = document.getElementById('macroFile');
+        macroFile.addEventListener('change', (e) => {
+          const f = e.target.files[0]; if (!f) return;
+          const reader = new FileReader();
+          reader.onload = ev => {
+            const csv = ev.target.result.replace(/^\uFEFF/,'');
+            const lines = csv.split(/\r?\n/).filter(l=>l.trim()!=='');
+            const hdr = lines[0].split(',').map(s=>s.trim().toLowerCase());
+            const iD = hdr.indexOf('date'), iC=hdr.indexOf('cpi'), iR=hdr.indexOf('rf'),
+                  iS=hdr.indexOf('spread'), iE=hdr.indexOf('earn');
+            if ([iD,iC,iR,iS,iE].some(i=>i<0)) { 
+                errDiv.textContent = '[WARN] マクロCSVにはヘッダに date,CPI,RF,SPREAD,EARN が必要です。'; return;
+            }
+            macro = { dates:[], cpi:[], rf:[], spread:[], earn:[] };
+            for (let i=1;i<lines.length;i++){
+              const v = lines[i].split(',');
+              const d = parseDateLoose(v[iD]); if (!d) continue;
+              const c = parseFloat(v[iC]), r = parseFloat(v[iR]), s = parseFloat(v[iS]), e = parseFloat(v[iE]);
+              if ([c,r,s,e].every(Number.isFinite)) {
+                macro.dates.push(d); macro.cpi.push(c); macro.rf.push(r); macro.spread.push(s); macro.earn.push(e);
+              }
+            }
+            if (macro.cpi.length){
+              const base = macro.cpi[macro.cpi.length-1] || 100;
+              macro.cpi = macro.cpi.map(x => x*(100/base));
+            }
+            subHeaderText.textContent += '／マクロCSV読込';
+            if (isRealDataMode) {
+                charts.price.data.datasets[0].data = realData.dates.map((d, i) => {
+                    let price = realData.prices[i];
+                    if ((toggleDeflate?.checked ?? true) && macro.dates.length) { 
+                        let k = -1;
+                        for (let i = macro.dates.length - 1; i >= 0; i--) {
+                          if (macro.dates[i].getTime() <= d.getTime()) { k = i; break; }
+                        }
+                        if (k < 0) k = 0;
+                        const cpi = macro.cpi[k];
+                        if (cpi > 0) price = price / (cpi / 100);
+                    }
+                    return {x: d.getTime(), y: price};
+                });
+                recomputeFullAnalysis();
+            }
+          };
+          reader.readAsText(f,'utf-8');
+        });
+
+        function setRByMode(mode) {
+             if (mode === 'track') {
+                 R_current[0][0] = 0.000005;
+             } else if (mode === 'smooth') {
+                 R_current[0][0] = 0.0002;
+             } else {
+                 R_current[0][0] = 0.00002;
+             }
+        }
+        setRByMode(fitModeSelect.value); 
+        fitModeSelect.addEventListener('change', (e) => {
+            setRByMode(e.target.value);
+            if (isRealDataMode && !isRunning) {
+                recomputeFullAnalysis();
+            }
+        });
+
+        modelWeightSlider.addEventListener('input', () => {
+            if (isRealDataMode && !isRunning) {
+                recomputeFullAnalysis();
+            }
+        });
+
+        filterAlgo.addEventListener('change', () => {
+             if (isRealDataMode && !isRunning) {
+                 recomputeFullAnalysis();
+             }
+        });
+
+        startDateSlider.addEventListener('input', handleSliderChange);
+        endDateSlider.addEventListener('input', handleSliderChange);
+        forecastBtn.addEventListener('click', runForecast);
+        forecast2050Btn.addEventListener('click', () => runForecastUntil(2050, 12));
+        
+        document.querySelectorAll('details').forEach((el) => {
+            el.addEventListener('toggle', () => {
+                const arrow = el.querySelector('.details-arrow');
+                if (el.open) {
+                    arrow.classList.add('rotate-180');
+                } else {
+                    arrow.classList.remove('rotate-180');
+                }
+            });
+        });
+    }
+
+    function createChart(key, elementId, config) {
+        const ctx = document.getElementById(elementId).getContext('2d');
+        if (charts[key]) charts[key].destroy();
+        charts[key] = new Chart(ctx, config);
+    }
+    
+    function initCharts() {
+        const commonOptions = {
+            responsive: true, maintainAspectRatio: false, animation: false, parsing: false, 
+            spanGaps: true,
+            scales: {
+                x: { type: 'time', time: { unit: 'month' }, grid: { color: '#334155' }, ticks: { color: '#94a3b8' } },
+                y: { grid: { color: '#334155' }, ticks: { color: '#94a3b8' } }
+            },
+            plugins: {
+                legend: {
+                  position: 'bottom',
+                  labels: {
+                    color: '#cbd5e1',
+                    filter: (item) => {
+                      const txt = typeof item.text === 'string' ? item.text : String(item.text ?? '');
+                      return !txt.startsWith('_');
+                    }
+                  }
+                },
+                tooltip: {
+                  callbacks: {
+                    label: (ctx) => {
+                      const val = ctx?.parsed?.y;
+                      if (typeof val !== 'number') return ctx.dataset?.label ?? '';
+                      const pct = (Math.exp(val) - 1) * 100;
+                      const name = ctx.dataset?.label ?? '';
+                      return `${name}: ${val.toFixed(4)} (≈ ${pct.toFixed(2)}%)`;
+                    }
+                  }
+                },
+                decimation: { enabled: true, algorithm: 'lttb', samples: 500 },
+                zoom: {
+                    pan: {
+                        enabled: true,
+                        mode: 'xy',
+                    },
+                    zoom: {
+                        wheel: {
+                            enabled: true,
+                        },
+                        pinch: {
+                            enabled: true
+                        },
+                        mode: 'xy',
+                    }
+                }
+            },
+            elements: { point: { radius: 0 } }
+        };
+        const chartConfigs = {
+            price: { ...commonOptions, scales: { ...commonOptions.scales, y: { ...commonOptions.scales.y, type: 'linear' } } },
+            vol: commonOptions,
+            investor: commonOptions,
+            bias: { ...commonOptions, scales: { ...commonOptions.scales, y: { ...commonOptions.scales.y } } },
+            resid: { ...commonOptions, scales: { ...commonOptions.scales, y: { ...commonOptions.scales.y, title: { display: true, text: '残差 (%)' } } } },
+            dd: {
+                ...commonOptions,
+                scales: {
+                    ...commonOptions.scales,
+                    y: { ...commonOptions.scales.y, title: { display: true, text: 'ドローダウン (%)' } }
+                }
+            },
+            nis: {
+                ...commonOptions,
+                scales: {
+                    ...commonOptions.scales,
+                    y: { ...commonOptions.scales.y, title: { display: true, text: 'NIS' } }
+                }
+            }
+        };
+        chartConfigs.sharpe = {
+            ...commonOptions,
+            scales: {
+                ...commonOptions.scales,
+                y: { ...commonOptions.scales.y, title: { display: true, text: 'ローリングSharpe（年率）' } }
+            }
+        };
+        
+        Object.keys(chartConfigs).forEach(key => createChart(key, `${key}Chart`, { type: 'line', options: chartConfigs[key], data: { datasets: [] } }));
+    }
+
+    function setupSimulationCharts() {
+        charts.price.data.datasets = [{ label: 'シミュレーション価格', data: [], borderColor: '#818cf8', borderWidth: 2 }];
+        charts.vol.data.datasets = [{ label: 'シミュレーション・ボラティリティ', data: [], borderColor: '#34d399', borderWidth: 2 }];
+        charts.investor.data.datasets = [{ label: '情報投資家比率', data: [], borderColor: '#fbbf24', borderWidth: 2 }];
+        charts.bias.data.datasets = [{ label: '仮面プレミアム', data: [], borderColor: '#f472b6', borderWidth: 2 }];
+    
+        if (charts.sharpe) updateSharpeChartFromPriceChart();
+    }
+    
+    function setupRealDataCharts() {
+        charts.price.data.datasets = [
+            { label: '実質価格（CPI調整）', data: [], borderColor: '#9ca3af', borderWidth: 2, order: 10 },
+            { label: 'フィルター後推定 (t|t)', data: [], borderColor: '#a3e635', borderWidth: 2.5, order: 20 },
+            { label: '1期先予測 (t|t-1)', data: [], borderColor: '#fb923c', borderWidth: 1.5, order: 30 },
+            { label: '_1期先予測バンド下', data: [], borderColor: 'rgba(239, 68, 68, 0.5)', borderWidth: 1, pointRadius: 0, order: 1 },
+            { label: '1期先予測バンド', data: [], borderColor: 'rgba(251, 146, 60, 0.6)', borderWidth: 1, 
+              backgroundColor: 'rgba(251, 146, 60, 0.18)', fill: '-1', order: 2 },
+            { label: '3期先予測', data: [], borderColor: '#a78bfa', borderWidth: 1.5, borderDash: [4, 4], order: 40 }
+        ];
+        charts.vol.data.datasets = [
+            { label: '実現ボラティリティ (年率)', data: [], borderColor: '#9ca3af', borderWidth: 1.5 },
+            { label: '推定ボラティリティ (年率)', data: [], borderColor: '#a3e635', borderWidth: 2 }
+        ];
+        charts.investor.data.datasets = [ { label: '情報投資家比率 (推定値)', data: [], borderColor: '#38bdf8', borderWidth: 2 } ];
+        
+        charts.bias.data.datasets = [
+          { label: '市場心理プレミアム (推定値)', data: [], borderColor: '#f43f5e', borderWidth: 2 },
+          { label: '_b-2σ', data: [], borderColor: 'rgba(244,63,94,0.4)', pointRadius: 0 },
+          { label: '信頼区間', data: [], borderColor: 'rgba(244,63,94,0.6)', backgroundColor: 'rgba(244,63,94,0.15)', fill: '-1', pointRadius: 0 },
+          { label: 'ダイナミック閾値(下位15%)', data: [], borderColor: '#38bdf8', borderDash: [4,4], pointRadius: 0 },
+          { label: 'ダイナミック閾値(上位85%)', data: [], borderColor: '#f59e0b', borderDash: [4,4], pointRadius: 0 }
+        ];
+        
+        if (charts.sharpe?.data) {
+            charts.sharpe.data.datasets = [
+                { label: 'Sharpe (rolling)', data: [], borderWidth: 1.5, tension: 0.2 },
+                { label: '_Sharpe=1', data: [], borderDash: [6,4], borderWidth: 1, pointRadius: 0 }
+            ];
+        }
+    
+        charts.resid.data.datasets = [ { label: '対数価格残差 (%)', data: [], borderColor: '#2dd4bf', borderWidth: 1.5 }];
+
+        if (charts.dd?.data) {
+            charts.dd.data.datasets = [
+                { label: 'ドローダウン', data: [], borderColor: '#f87171', borderWidth: 2 }
+            ];
+        }
+        if (charts.nis?.data) {
+            charts.nis.data.datasets = [
+                { label: 'NIS', data: [], borderColor: '#f87171', borderWidth: 2 },
+                { label: 'χ²(0.95, d)', data: [], borderColor: '#d1d5db', borderWidth: 1.5, borderDash: [6,4], pointRadius: 0 }
+            ];
+        }
+    
+        if (charts.sharpe) updateSharpeChartFromPriceChart();
+    }
+
+    let loopTimer = null;
+    function toggleRun() {
+        isRunning = !isRunning;
+        if (isRunning) {
+            runPauseBtn.textContent = '一時停止';
+            runPauseBtn.classList.replace('bg-indigo-600', 'bg-red-600');
+            runPauseBtn.classList.replace('hover:bg-indigo-700', 'hover:bg-red-700');
+            loopTimer = setInterval(runStep, 30);
+        } else {
+            clearInterval(loopTimer);
+            loopTimer = null;
+            runPauseBtn.textContent = isRealDataMode ? '分析再開' : 'シミュレーション再開';
+            runPauseBtn.classList.replace('bg-red-600', 'bg-indigo-600');
+            runPauseBtn.classList.replace('hover:bg-red-700', 'hover:bg-indigo-700');
+        }
+    }
+
+    function runStep() {
+       if (!isRunning) return;
+        if (isRealDataMode) {
+            if (time < realData.prices.length) {
+                const p = readParamsFromUI();
+                const alpha = getAlpha();
+                
+                const mktDate = realData.dates[time];
+                const ms = mktDate.getTime();
+                currentMacro = getMacroAt(mktDate);
+                let log_price_obs = Math.log(realData.prices[time]);
+                if ((document.getElementById('toggleDeflate')?.checked ?? true) && macro.dates.length) {
+                    let k = -1;
+                    for (let i = macro.dates.length - 1; i >= 0; i--) {
+                      if (macro.dates[i].getTime() <= mktDate.getTime()) { k = i; break; }
+                    }
+                    if (k < 0) k = 0;
+                    const cpi = macro.cpi[k];
+                    if (cpi > 0) log_price_obs = log_price_obs - Math.log(cpi/100);
+                }
+
+                // 修正：状態ベクトルの一貫性を保つ
+                let m = [estimatedState.logS_core, estimatedState.v, estimatedState.x, estimatedState.b];
+                let P = covarianceMatrixP;
+                
+                if (filterAlgo.value === 'ukf') {
+                    const pred = UKF.predict(m, P, dt, p);
+                    if (!pred || !pred.m) {
+                        Log.warn('UKF prediction failed, skipping step');
+                        return;
+                    }
+                    
+                    // 修正：観測ノイズの下限設定
+                    const R_base = scheduledR({ v: pred.m[1] }, p);
+                    const R_alpha = scaleMatrix(R_base, Math.pow(alpha, 2));
+                    
+                    const proj1 = UKF.projectObs(pred.m, pred.P, dt, p, R_alpha);
+                    const mu1 = proj1.z[0];
+                    const rv_obs = (realData.annualizedRvs && Number.isFinite(realData.annualizedRvs[time])) ? realData.annualizedRvs[time] : NaN;
+
+                    const residP = log_price_obs - mu1;
+                    let residV = NaN;
+                    if (Number.isFinite(rv_obs) && proj1.z.length > 1) {
+                      residV = rv_obs - proj1.z[1];
+                    }
+                    
+                    // 修正：EWMA更新に下限設定
+                    if (Number.isFinite(residP)) {
+                      innovEWMA.price = Math.max(1e-6, 0.90 * innovEWMA.price + 0.10 * (residP * residP));
+                      if (charts.resid) charts.resid.data.datasets[0].data.push({ x: ms, y: residP * 100 });
+                      recordNIS(ms, proj1.S, residP, residV);
+                    }
+                    if (Number.isFinite(residV)) {
+                      innovEWMA.vol = Math.max(1e-8, 0.90 * innovEWMA.vol + 0.10 * (residV * residV));
+                    }
+                    
+                    // 修正：観測ノイズ行列の下限設定
+                    const cR = 0.6;
+                    let R_eff;
+                    if (Number.isFinite(rv_obs) && proj1.z.length > 1) {
+                      R_eff = [
+                        [ Math.max(R_alpha[0][0], cR * innovEWMA.price, 1e-6), 0 ],
+                        [ 0, Math.max(R_alpha[1][1], cR * innovEWMA.vol, 1e-8) ]
+                      ];
+                    } else {
+                      R_eff = [ [ Math.max(R_alpha[0][0], cR * innovEWMA.price, 1e-6) ] ];
+                    }
+                    
+                    const residVec = (Array.isArray(R_eff[0]) && Number.isFinite(residV)) ? [residP, residV] : [residP];
+                    const R_used = applyRobustAndCalib(R_eff, proj1.S, residVec);
+                    
+                    const S_eff_val = Math.max(1e-12, proj1.S[0][0] - R_alpha[0][0] + R_used[0][0]);
+                    let s1 = Math.sqrt(S_eff_val);
+                    s1 = Math.min(s1, 0.35);
+                    
+                    if (Number.isFinite(residP)) {
+                      updateCalibration(Math.abs(residP) <= 1.96 * s1 ? 1 : 0);
+                    }
+                    
+                    charts.price.data.datasets[2].data.push({ x: ms, y: Math.exp(mu1) });
+                    charts.price.data.datasets[3].data.push({ x: ms, y: Math.exp(mu1 - 2 * s1) });
+                    charts.price.data.datasets[4].data.push({ x: ms, y: Math.exp(mu1 + 2 * s1) });
+                    
+                    const step3 = safeNStepsPredict(pred.m, pred.P, 3, dt, p);
+                    const proj3 = UKF.projectObs(step3.m, step3.P, dt, p, Array.isArray(R_used[0]) ? R_used : [ [ R_used[0][0] ] ]);
+                    charts.price.data.datasets[5].data.push({ x: ms, y: Math.exp(proj3.z[0]) });
+                    
+                    const z_raw = (Array.isArray(R_used[0]) && Number.isFinite(rv_obs)) ? [ log_price_obs, rv_obs ] : [ log_price_obs ];
+                    const shaped = shapeObsAndR(z_raw, R_used);
+                    
+                    const predSafe = { m: pred.m.slice(), P: makeSPD(pred.P) };
+                    const upd = updateWithGating(predSafe, shaped.z, dt, p, makeSPD(shaped.R));
+                    if (upd && upd.m && upd.P && !upd.gated) {
+                        m = upd.m.slice();
+                        P = upd.P;
+                    } else {
+                        m = predSafe.m.slice();
+                        P = predSafe.P;
+                    }
+                    
+                    // 修正：ボラティリティの上限を現実的な値に設定
+                    m[1] = Math.max(1e-8, Math.min(m[1], 1.0)); // 年率50%に制限
+                    m[2] = Math.max(0, Math.min(m[2], 1));
+                    m[3] = Math.max(-10, Math.min(m[3], 10));
+                    for (let idx = 0; idx < P.length; idx++) {
+                      if (P[idx][idx] < 1e-12) P[idx][idx] = 1e-12;
+                    }
+
+                    // 修正：状態の一貫性を保つ
+                    estimatedState = { logS_core: m[0], v: m[1], x: m[2], b: m[3] };
+                    covarianceMatrixP = P;
+                    
+                    // 修正：観測価格はlogS_core + bとして計算
+                    pushDrawdownPoint(ms, Math.exp(estimatedState.logS_core + estimatedState.b));
+
+                    pushBiasBandsPoint(ms, estimatedState.b, covarianceMatrixP);
+                    updateMispricingMeter(estimatedState.b, covarianceMatrixP);
+                    updateInnovSummary();
+
+                } else { 
+                    toggleRun();
+                    return;
+                }
+
+            } else {
+                toggleRun(); return;
+            }
+        } else { // シミュレーションモード
+             const p = readParamsFromUI();
+             state = simulate(state, p);
+             // 修正：シミュレーションでも状態の一貫性を保つ
+             estimatedState = { ...state };
+        }
+        updateCharts();
+        time++;
+    }
+    
+    function simulate(s, p) {
+        const dw_s = Math.sqrt(dt) * normalRandom();
+        const dw_v = Math.sqrt(dt) * normalRandom();
+        const dz_b = Math.sqrt(dt) * normalRandom();
+        const dz_x = Math.sqrt(dt) * normalRandom();
+
+        let b = s.b + (-p.kappa_b * s.b + p.psi_b * (1 - s.x)) * dt + p.sigma_b * dz_b;
+        const jump_hazard = Math.min(0.02 + 0.15 * s.x, 0.5);
+        if (Math.random() < jump_hazard * dt) {
+            b *= 0.5;
+        }
+        
+        let x = s.x + p.lambda * (1 - 2 * s.x) * dt + p.xi_x * Math.abs(s.b) * dt + p.sigma_x * Math.sqrt(s.x * (1 - s.x) + 1e-6) * dz_x;
+        x = Math.max(0, Math.min(1, x));
+
+        const v = s.v + p.kappa_v * (p.theta_v + p.theta_v1 * s.x - s.v) * dt + p.sigma_v * Math.sqrt(s.v) * (p.rho * dw_s + Math.sqrt(1 - p.rho * p.rho) * dw_v);
+        
+        const mu_s = (p.gamma_A * s.x + p.gamma_B * (1 - s.x)) * v;
+        const logS_core_change = (mu_s - 0.5 * s.v) * dt + Math.sqrt(s.v) * dw_s;
+        
+        // 修正：logS_coreとbを分離して管理
+        const logS_core = s.logS_core + logS_core_change;
+
+        return { logS_core, v: Math.max(1e-6, Math.min(v, 1.0)), x, b };
+    }
+    
+    const Q_BOOST = { v: 1.2, x: 2.0, b: 1.5 };
+
+    // 修正：観測ノイズスケジューリングの改善
+    function scheduledR(s, p) {
+        const R = R_current.map(row => row.slice());
+        const theta = (p && Number.isFinite(p.theta_v)) ? p.theta_v : 0.03;
+        
+        // 修正：スケーリングファクターの改善
+        let scaleP = 1 + 2 * Math.min(1.5, s.v / Math.max(1e-6, theta));
+        scaleP = Math.max(0.9, Math.min(scaleP, 2.5)); // より保守的な範囲
+        const scaleV = Math.max(0.7, Math.min(2.0, Math.sqrt(Math.max(1e-6, s.v / theta))));
+        
+        // 修正：下限を設定
+        R[0][0] = Math.max(1e-6, R[0][0] * scaleP);
+        if (R.length > 1) R[1][1] = Math.max(1e-8, R[1][1] * scaleV);
+        return R;
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      try {
+        ensureDiagOverlay();
+        runSelfDiagnostics();
+      } catch(e) {
+        console.error(e);
+      }
+    });
+    
+    function updateCharts() {
+        const simDate = new Date(new Date().setDate(new Date().getDate() + time));
+        const lastIdx = isRealDataMode ? Math.min(time, Math.max(0, realData.dates.length - 1)) : 0;
+        const date = isRealDataMode ? realData.dates[lastIdx] : simDate;
+        if (!date || isNaN(date.getTime())) return;
+
+        const safeState = {
+            logS_core: Number.isFinite(estimatedState.logS_core) ? estimatedState.logS_core : 0,
+            v: Number.isFinite(estimatedState.v) ? estimatedState.v : 1e-4,
+            x: Number.isFinite(estimatedState.x) ? estimatedState.x : 0.5,
+            b: Number.isFinite(estimatedState.b) ? estimatedState.b : 0,
+        };
+        
+        if (isRealDataMode) {
+            if (time < realData.dates.length) {
+                // 修正：観測価格はlogS_core + bとして計算
+                const pHat = Math.exp(safeState.logS_core + safeState.b);
+                const volHat = Math.sqrt(Math.max(safeState.v, 0));
+                charts.price.data.datasets[1].data.push({ x: date.getTime(), y: pHat });
+                charts.vol.data.datasets[1].data.push({ x: date.getTime(), y: volHat });
+                charts.investor.data.datasets[0].data.push({ x: date.getTime(), y: safeState.x });
+                
+                if (followTail) Object.values(charts).forEach(c => { c.options.scales.x.max = date.getTime(); });
+            }
+        } else { // シミュレーションモード
+            // 修正：シミュレーションでも観測価格はlogS_core + bとして計算
+            charts.price.data.datasets[0].data.push({ x: date.getTime(), y: Math.exp(state.logS_core + state.b) });
+            charts.vol.data.datasets[0].data.push({ x: date.getTime(), y: Math.sqrt(state.v) });
+            charts.investor.data.datasets[0].data.push({ x: date.getTime(), y: state.x });
+            charts.bias.data.datasets[0].data.push({ x: date.getTime(), y: state.b });
+        }
+        Object.values(charts).forEach(capDatasets);
+        maybeUpdateCharts();
+    }
+
+    function initForMode() {
+        const p = readParamsFromUI();
+        if (isRealDataMode) {
+            setupRealDataCharts();
+            if (realData.prices.length > 0) {
+                 // 修正：初期状態の一貫性を保つ
+                 estimatedState = {
+                     logS_core: Math.log(realData.prices[0]), // 初期価格をlogS_coreとして設定
+                     v: Math.max(1e-6, realData.rvs.find(v=>v>0) || p.theta_v),
+                     x: 0.2,
+                     b: 0.0 // 初期バイアスは0
+                 };
+                 charts.price.data.datasets[0].data = realData.dates.map((d, i) => {
+                    let price = realData.prices[i];
+                    if ((toggleDeflate?.checked ?? true) && macro.dates.length > 0) {
+                        let k = -1;
+                        for (let i = macro.dates.length - 1; i >= 0; i--) {
+                          if (macro.dates[i].getTime() <= d.getTime()) { k = i; break; }
+                        }
+                        if (k < 0) k = 0;
+                        const cpi = macro.cpi[k];
+                        if (cpi > 0) price = price / (cpi / 100);
+                    }
+                    return {x: d.getTime(), y: price};
+                });
+                 charts.vol.data.datasets[0].data = realData.dates.map((d,i)=>({x:d.getTime(), y:realData.annualizedRvs[i]}));
+                 time = 1;
+            }
+        } else {
+            setupSimulationCharts();
+            // 修正：シミュレーション初期状態の一貫性を保つ
+            state = { 
+                logS_core: Math.log(100), 
+                v: p.theta_v,
+                x: 0.2,
+                b: 0.0
+            };
+            estimatedState = { ...state };
+            time = 0;
+        }
+        
+        // 修正：共分散行列の初期化を改善
+        covarianceMatrixP = [
+            [0.01, 0, 0, 0], 
+            [0, 0.01, 0, 0], 
+            [0, 0, 0.05, 0], 
+            [0, 0, 0, 0.01]
+        ];
+        
+        Object.values(charts).forEach(chart => {
+            if(!isRealDataMode) {
+                chart.data.datasets.forEach(ds => ds.data = []);
+            }
+            if (chart.resetZoom) chart.resetZoom('none');
+            chart.update('none');
+        });
+        
+        if (charts.price) {
+           charts.price.data.datasets = charts.price.data.datasets.filter(
+             ds => !(ds.label === '予測中央値' || ds.label === '_予測上限' || ds.label === '_予測下限')
+           );
+           charts.price.update('none');
+        }
+    }
+
+    function reset(fullReset) {
+        if (isRunning) toggleRun();
+        if (fullReset) {
+            dt = 1 / 252;
+            isRealDataMode = false;
+            dataFile.value = '';
+            const macroFile = document.getElementById('macroFile');
+            if (macroFile) macroFile.value = '';
+            subHeaderText.textContent = 'マクロ経済と市場心理から資産価格の構造を読み解く';
+            document.querySelectorAll('.param-slider').forEach(s => { s.disabled = false; s.style.opacity = '1'; });
+            sliderContainer.classList.add('hidden');
+            Object.values(charts).forEach(chart => {
+                delete chart.options.scales.x.min;
+                delete chart.options.scales.x.max;
+            });
+             const summary = document.getElementById('innovSummary');
+             if (summary) summary.textContent = '直近12件: 残差sd — / lag1 —';
+             const mispriceCard = document.getElementById('mispricingCard');
+             if (mispriceCard) {
+                 document.getElementById('mispricingConf').textContent = '—';
+                 document.getElementById('mispricingPct').textContent = '0.00%';
+                 const bar = document.getElementById('mispricingBar');
+                 bar.style.width = '50%';
+                 bar.className = 'h-3 bg-slate-500'; 
+             }
+        }
+        runPauseBtn.textContent = 'シミュレーション開始';
+        runPauseBtn.classList.replace('bg-red-600', 'bg-indigo-600');
+        runPauseBtn.classList.replace('hover:bg-red-700', 'hover:bg-indigo-700');
+        initForMode();
+    }
+    
+    function handleSliderChange(e) {
+        if (!isRealDataMode) return;
+        let startVal = parseInt(startDateSlider.value);
+        let endVal = parseInt(endDateSlider.value);
+        if (startVal > endVal) {
+            if (e?.target.id === 'startDateSlider') {
+                endDateSlider.value = startVal;
+            } else {
+                startDateSlider.value = endVal;
+            }
+        }
+        followTail = (parseInt(endDateSlider.value) === parseInt(endDateSlider.max));
+        updateSliderLabels();
+        updateChartZoom();
+    }
+    
+    function updateSliderLabels() {
+        if (!isRealDataMode || realData.dates.length === 0) return;
+        const formatDate = (date) => date.toISOString().split('T')[0];
+        startDateLabel.textContent = formatDate(realData.dates[parseInt(startDateSlider.value)]);
+        endDateLabel.textContent = formatDate(realData.dates[parseInt(endDateSlider.value)]);
+    }
+    
+    function updateChartZoom() {
+        if (!isRealDataMode || realData.dates.length === 0) return;
+        const minDate = realData.dates[parseInt(startDateSlider.value)];
+        const maxDate = realData.dates[parseInt(endDateSlider.value)];
+        
+        Object.values(charts).forEach(chart => {
+            chart.options.scales.x.min = minDate.getTime();
+            chart.options.scales.x.max = maxDate.getTime();
+        });
+
+        maybeUpdateCharts();
+    }
+    
+    function maybeUpdateCharts() {
+        frameCounter++;
+        if (frameCounter % UPDATE_EVERY === 0) {
+            Object.values(charts).forEach(chart => chart.update('none'));
+            if (modalChart) modalChart.update('none');
+        }
+    }
+    
+    function openModal(chartKey) {
+        const sourceChart = charts[chartKey];
+        if (!sourceChart || !sourceChart.data.datasets.some(ds => ds.data.length > 0)) {
+            errDiv.textContent = '[WARN] 選択されたチャートに表示するデータがありません。';
+            return; 
+        }
+
+        const modalCtx = modalChartCanvas.getContext('2d');
+        if (modalChart) modalChart.destroy();
+        
+        const newOptions = JSON.parse(JSON.stringify(sourceChart.config.options));
+
+        if (sourceChart.options.scales?.x) {
+            newOptions.scales.x.min = sourceChart.options.scales.x.min;
+            newOptions.scales.x.max = sourceChart.options.scales.x.max;
+        }
+        
+        const modalConfig = {
+            type: sourceChart.config.type,
+            data: JSON.parse(JSON.stringify(sourceChart.data)),
+            options: newOptions
+        };
+
+        modalConfig.options.maintainAspectRatio = false;
+        
+        const newTitle = document.querySelector(`[data-chart-key="${chartKey}"] h3`).textContent;
+        if (!modalConfig.options.plugins) modalConfig.options.plugins = {};
+        modalConfig.options.plugins.title = { 
+            ...modalConfig.options.plugins.title,
+            text: newTitle, 
+            display: true, 
+            color: '#e2e8f0', 
+            font: { size: 18 } 
+        };
+
+        modalChart = new Chart(modalCtx, modalConfig);
+        chartModal.classList.remove('hidden');
+    }
+
+    function closeModal() {
+        if (modalChart) {
+            modalChart.destroy();
+            modalChart = null;
+        }
+        chartModal.classList.add('hidden');
+    }
+
+    function addForecastToChart(forecastData) {
+      if (!charts.price) return;
+      charts.price.data.datasets = charts.price.data.datasets.filter(
+        ds => !(ds.label === '予測中央値' || ds.label === '_予測上限' || ds.label === '_予測下限')
+      );
+      charts.price.data.datasets.push({
+        label: '予測中央値', data: forecastData.median, borderColor: '#06b6d4', borderWidth: 2, borderDash: [6, 3]
+      });
+      charts.price.data.datasets.push({
+        label: '_予測上限', data: forecastData.upper, borderColor: '#0e7490', borderWidth: 1, fill: '+1', backgroundColor: 'rgba(14,116,144,0.2)'
+      });
+      charts.price.data.datasets.push({
+        label: '_予測下限', data: forecastData.lower, borderColor: '#0e7490', borderWidth: 1, fill: false
+      });
+      
+      const lastForecastX = Math.max(
+          forecastData.median.at(-1)?.x ?? -Infinity,
+          forecastData.upper.at(-1)?.x ?? -Infinity,
+          forecastData.lower.at(-1)?.x ?? -Infinity
+      );
+      if (Number.isFinite(lastForecastX)) {
+          charts.price.options.scales.x.max = lastForecastX;
+          if (modalChart?.options?.scales?.x) modalChart.options.scales.x.max = lastForecastX;
+      }
+
+      charts.price.update('none');
+      if (modalChart) modalChart.update('none');
+    }
+    
+    // 修正：マクロ変数の線形補間を追加
+    function getMacroAt(date){
+      if (!macro.dates.length) return { pi:0, rf:0, sp:0, g:0, earn: null };
+      
+      const targetTime = date.getTime();
+      let k = -1;
+      for (let i = macro.dates.length - 1; i >= 0; i--) {
+        if (macro.dates[i].getTime() <= targetTime) { k = i; break; }
+      }
+      if (k < 0) k = 0;
+      
+      // 線形補間を試行
+      let cpi = macro.cpi[k], rf = macro.rf[k], sp = macro.spread[k], earn = macro.earn[k];
+      if (k < macro.dates.length - 1) {
+        const t0 = macro.dates[k].getTime();
+        const t1 = macro.dates[k + 1].getTime();
+        if (t1 > t0) {
+          const w = (targetTime - t0) / (t1 - t0);
+          if (w > 0 && w < 1) {
+            cpi = (1 - w) * macro.cpi[k] + w * macro.cpi[k + 1];
+            rf = (1 - w) * macro.rf[k] + w * macro.rf[k + 1];
+            sp = (1 - w) * macro.spread[k] + w * macro.spread[k + 1];
+            earn = (1 - w) * macro.earn[k] + w * macro.earn[k + 1];
+          }
+        }
+      }
+
+      const cpi_prev = k > 0 ? macro.cpi[k-1] : cpi;
+      const pi = cpi_prev > 0 ? Math.log(cpi/cpi_prev)*12 : 0;
+      const earn_prev = k > 0 ? macro.earn[k-1] : earn;
+      const g = (earn_prev > 0 && earn > 0) ? Math.log(earn/earn_prev)*12 : 0;
+      return { pi, rf, sp, g, earn: (earn > 0 ? Math.log(earn) : null) };
+    }
+
+    // UKF (Unscented Kalman Filter)
+    const UKF = {
+        generateSigmaPoints: (m, P, alpha = 1e-1, beta = 2, kappa = 0) => {
+            const n = m.length;
+            const lambda = alpha * alpha * (n + kappa) - n;
+            const P_sqrt = cholesky(scaleMatrix(P, n + lambda));
+            if (!P_sqrt) { 
+                Log.error("Cholesky decomposition failed in UKF");
+                return null;
+            }
+
+            const points = [m.slice()];
+            for (let i = 0; i < n; i++) {
+                const p_i = P_sqrt.map(row => row[i]);
+                points.push(m.map((val, j) => val + p_i[j]));
+                points.push(m.map((val, j) => val - p_i[j]));
+            }
+            
+            const w_m = [lambda / (n + lambda)];
+            const w_c = [(lambda / (n + lambda)) + (1 - alpha * alpha + beta)];
+            for (let i = 0; i < 2 * n; i++) {
+                w_m.push(1 / (2 * (n + lambda)));
+                w_c.push(1 / (2 * (n + lambda)));
+            }
+            return { points, w_m, w_c };
+        },
+        
+        f_transition: (s_vec, dt, p) => {
+            let [logS_core, v, x, b] = s_vec;
+            const m = currentMacro || { pi:0, rf:0, sp:0, g:0, earn:null };
+            const { beta_pi, beta_r, beta_sp, beta_g } = p;
+
+            const b_new = b + (-p.kappa_b * b + p.psi_b * (1 - x)) * dt;
+            let x_new = x + p.lambda * (1 - 2 * x) * dt + p.xi_x * Math.abs(b) * dt;
+            x_new = Math.max(0, Math.min(1, x_new));
+            const v_new = v + p.kappa_v * (p.theta_v + p.theta_v1 * x - v) * dt;
+            
+            const riskPrem = (p.gamma_A * x + p.gamma_B * (1 - x)) * v;
+            const macroTerm = (- beta_pi * m.pi) + (beta_r * m.rf) + (beta_sp * m.sp) + (beta_g * m.g);
+            const anchor = (m.earn == null) ? 0 : p.kappa_f * (m.earn - logS_core);
+            const logS_core_new = logS_core + (riskPrem + macroTerm - 0.5 * v) * dt + anchor * dt;
+            
+            return [logS_core_new, Math.max(1e-6, v_new), x_new, b_new];
+        },
+        
+        h_observation: (s_vec, dt, p) => {
+            const [logS_core, v, x, b] = s_vec;
+            // 修正：観測は logS_core + b（観測価格）と sqrt(v)（ボラティリティ）
+            const logP = logS_core + b;
+            const sigma = Math.sqrt(Math.max(1e-12, v));
+            return [logP, sigma];
+        },
+        
+        predict: (m, P, dt, p) => {
+            const n = m.length;
+            const sigmas = UKF.generateSigmaPoints(m, P);
+            if (!sigmas) {
+                Log.error('Sigma point generation failed');
+                return null;
+            }
+            
+            const propagated_points = sigmas.points.map(pt => UKF.f_transition(pt, dt, p));
+            const m_pred = Array(n).fill(0);
+            for (let i = 0; i < propagated_points.length; i++) {
+                for (let j = 0; j < n; j++) m_pred[j] += sigmas.w_m[i] * propagated_points[i][j];
+            }
+            
+            let P_pred = Array(n).fill(0).map(() => Array(n).fill(0));
+            for (let i = 0; i < propagated_points.length; i++) {
+                const diff = subtractVectors(propagated_points[i], m_pred);
+                P_pred = addMatrix(P_pred, outerProduct(diff, diff, sigmas.w_c[i]));
+            }
+            
+            const q = (typeof p.q_scale === 'number') ? p.q_scale : 1.8;
+            const Q = [
+                [m_pred[1]*dt * q, 0, 0, 0],
+                [0, Math.pow(p.sigma_v, 2) * m_pred[1]*dt * Q_BOOST.v * q, 0, 0],
+                [0, 0, (p.lambda * dt * 4 * m_pred[2]*(1-m_pred[2]) + Math.pow(p.sigma_x, 2) * dt) * Q_BOOST.x * q, 0],
+                [0, 0, 0, 1.3 * Math.pow(p.sigma_b, 2) * dt * Q_BOOST.b * q]
+            ];
+            Q[0][1] = Q[1][0] = (window.FilterOptions && window.FilterOptions.useRhoInFilter && typeof p.rho === 'number'
+               ? p.rho * p.sigma_v * m_pred[1] * dt * ((typeof p.q_scale==='number')?p.q_scale:1)
+               : 0);
+            P_pred = addMatrix(P_pred, Q);
+            const P_pred_symmetric = scaleMatrix(addMatrix(P_pred, transpose(P_pred)), 0.5);
+            return { m: m_pred, P: P_pred_symmetric };
+        },
+        
+        update: (m_pred, P_pred, z, dt, p, R) => {
+            const n_state = m_pred.length;
+            const n_obs = z.length;
+            const sigmas = UKF.generateSigmaPoints(m_pred, P_pred);
+            if (!sigmas) {
+                Log.error('Sigma point generation failed in update');
+                return null;
+            }
+
+            const obs_points_full = sigmas.points.map(pt => UKF.h_observation(pt, dt, p));
+            // 修正：観測次元の整合性を確保
+            const obs_points = obs_points_full.map(arr => {
+                if (n_obs === 1) return [arr[0]];
+                if (n_obs === 2) return [arr[0], arr[1]];
+                return arr.slice(0, n_obs);
+            });
+
+            const z_pred = Array(n_obs).fill(0);
+            for (let i = 0; i < obs_points.length; i++) {
+                for (let j = 0; j < n_obs; j++) z_pred[j] += sigmas.w_m[i] * obs_points[i][j];
+            }
+
+            let S = Array(n_obs).fill(0).map(() => Array(n_obs).fill(0));
+            for (let i = 0; i < obs_points.length; i++) {
+                const diff = subtractVectors(obs_points[i], z_pred);
+                S = addMatrix(S, outerProduct(diff, diff, sigmas.w_c[i]));
+            }
+            S = addMatrix(S, R);
+
+            let P_xz = Array(n_state).fill(0).map(() => Array(n_obs).fill(0));
+            for (let i = 0; i < obs_points.length; i++) {
+                const dx = subtractVectors(sigmas.points[i], m_pred);
+                const dz = subtractVectors(obs_points[i], z_pred);
+                for (let r = 0; r < n_state; r++) {
+                    for (let c = 0; c < n_obs; c++) {
+                        P_xz[r][c] += sigmas.w_c[i] * dx[r] * dz[c];
+                    }
+                }
+            }
+
+            const eta = (typeof p.eta_obs === 'number') ? p.eta_obs : 0.35;
+
+            if (n_obs === 1) {
+                const S_val = S[0][0];
+                if (!(S_val > 1e-12)) {
+                   Log.warn("S is singular; skipping update");
+                   return { m: m_pred, P: P_pred, S, z_pred };
+                }
+                const S_inv_val = 1 / S_val;
+                const K = P_xz.map(row => row[0] * S_inv_val);
+                const y = z[0] - z_pred[0];
+                const m_new = m_pred.map((mi, i) => mi + eta * K[i] * y);
+                const P_zx = transpose(P_xz);
+                const term1 = outerProduct(K, P_zx[0], eta);
+                const term2 = outerProduct(P_xz.map(r=>r[0]), K, eta);
+                const term3 = outerProduct(K, K, eta*eta*S_val);
+                let P_new = subtractMatrix(P_pred, term1);
+                P_new = subtractMatrix(P_new, term2);
+                P_new = addMatrix(P_new, term3);
+                const P_new_symmetric = scaleMatrix(addMatrix(P_new, transpose(P_new)), 0.5);
+                return { m: m_new, P: P_new_symmetric, S, z_pred };
+            } else if (n_obs === 2) {
+                const Sinv = inv2x2(S);
+                if (!Sinv || !Number.isFinite(Sinv[0][0])) {
+                   Log.warn("S inverse failed; skipping update");
+                   return { m: m_pred, P: P_pred, S, z_pred };
+                }
+                const K = multiplyMatrix(P_xz, Sinv);
+                const y = subtractVectors(z, z_pred);
+                const Ky = multiplyMatrixVector(K, y).map(v => eta * v);
+                const m_new = m_pred.map((mi, i) => mi + Ky[i]);
+
+                const P_zx = transpose(P_xz);
+                const KS = multiplyMatrix(K, S);
+                const KSKT = multiplyMatrix(KS, transpose(K));
+                let P_new = subtractMatrix(P_pred, scaleMatrix(addMatrix(multiplyMatrix(K, P_zx), multiplyMatrix(P_xz, transpose(K))), eta));
+                P_new = addMatrix(P_new, scaleMatrix(KSKT, eta*eta));
+                const P_new_symmetric = scaleMatrix(addMatrix(P_new, transpose(P_new)), 0.5);
+                return { m: m_new, P: P_new_symmetric, S, z_pred };
+            } else {
+                Log.warn(`n_obs=${n_obs} not supported; fallback to first component`);
+                const S1 = [[S[0][0]]];
+                return safeUpdateWithGate(m_pred, P_pred, [z[0]], dt, p, S1);
+            }
+        },
+        
+        projectObs: (m_pred, P_pred, dt, p, R) => {
+          const sigmas = UKF.generateSigmaPoints(m_pred, P_pred);
+          if (!sigmas) return { z: [NaN], S: [[NaN]] };
+          const n_obs = Array.isArray(R) ? R.length : UKF.h_observation(m_pred, dt, p).length;
+          const obs_pts = sigmas.points.map(pt => UKF.h_observation(pt, dt, p).slice(0, n_obs));
+          const z = Array(n_obs).fill(0);
+          for (let i = 0; i < obs_pts.length; i++) {
+            for (let j = 0; j < n_obs; j++) z[j] += sigmas.w_m[i] * obs_pts[i][j];
+          }
+          let S = Array(n_obs).fill(0).map(()=>Array(n_obs).fill(0));
+          for (let i = 0; i < obs_pts.length; i++) {
+            const dz = subtractVectors(obs_pts[i], z);
+            S = addMatrix(S, outerProduct(dz, dz, sigmas.w_c[i]));
+          }
+          S = addMatrix(S, R);
+          return { z, S };
+        },
+    };
+
+    function safeNStepsPredict(m0, P0, steps, dt, p) {
+      let m = m0.slice();
+      let P = P0.map(r => r.slice());
+      for (let k = 0; k < steps; k++) {
+        const step = UKF.predict(m, P, dt, p);
+        if (step && step.m && step.P) {
+          m = step.m; P = step.P;
+          continue;
+        }
+        // フォールバック：状態遷移のみ実行
+        m = UKF.f_transition(m, dt, p);
+        for (let i = 0; i < P.length; i++) {
+          if (!Number.isFinite(P[i][i]) || P[i][i] <= 0) P[i][i] = 1e-6;
+          P[i][i] += 1e-6;
+        }
+      }
+      return { m, P };
+    }
+
+    // 修正：Cholesky分解の堅牢性向上
+    function cholesky(A) {
+        const n = A.length;
+        for (let attempt = 0; attempt < 8; attempt++) { // 試行回数を増加
+            const jitter = Math.pow(10, -10 + attempt * 1.5); // より細かいjitter調整
+            const L = Array(n).fill(0).map(() => Array(n).fill(0));
+            let ok = true;
+            for (let i = 0; i < n; i++) {
+                for (let j = 0; j <= i; j++) {
+                    let sum = 0;
+                    for (let k = 0; k < j; k++) sum += L[i][k] * L[j][k];
+                    if (i === j) {
+                        const val = A[i][i] - sum + jitter * Math.max(1, Math.abs(A[i][i]));
+                        if (val <= 0) { ok = false; break; }
+                        L[i][j] = Math.sqrt(val);
+                    } else {
+                        if (L[j][j] === 0) { ok = false; break; }
+                        L[i][j] = (A[i][j] - sum) / L[j][j];
+                    }
+                }
+                if (!ok) break;
+            }
+            if (ok) return L;
+        }
+        Log.error('Cholesky decomposition failed after all attempts');
+        return null;
+    }
+
+    function subtractVectors(a, b) { return a.map((v, i) => v - b[i]); }
+    function addVectors(a, b) { return a.map((v, i) => v + b[i]); }
+    function outerProduct(a, b, scale = 1) { return a.map(a_i => b.map(b_j => a_i * b_j * scale)); }
+    function readParamsFromUI(){
+      const p = {};
+      for(const key of Object.keys(paramConfig)) p[key] = parseFloat(controls[key].value);
+      return p;
+    }
+    
+    // Stooqシンボル正規化とフェッチ
+    const CORS_PROXY = '';
+
+    const jpNameToCode = {
+      'トヨタ': '7203.jp', 'トヨタ自動車': '7203.jp',
+      'マツダ': '7261.jp', '日産': '7201.jp', '日産自動車': '7201.jp',
+      'ホンダ': '7267.jp', '本田技研工業': '7267.jp',
+      'スバル': '7270.jp', 'ＳＵＢＡＲＵ': '7270.jp', 'スズキ': '7269.jp',
+      'ソニー': '6758.jp', 'ソニーグループ': '6758.jp', '任天堂': '7974.jp',
+      'キーエンス': '6861.jp', 'ファーストリテイリング': '9983.jp',
+      'ソフトバンクグループ': '9984.jp', 'ソフトバンクG': '9984.jp',
+      '三菱ＵＦＪ': '8306.jp', '三菱UFJ': '8306.jp',
+      '日経平均': '^nkx', '日経225': '^nkx',
+      'ＴＯＰＩＸ': '^tpx', 'トピックス': '^tpx', 'TOPIX': '^tpx',
+    };
+    const enNameToCode = {
+      'toyota': '7203.jp', 'mazda': '7261.jp', 'nissan': '7201.jp',
+      'honda': '7267.jp', 'subaru': '7270.jp', 'suzuki': '7269.jp',
+    };
+    
+    function normalizeToStooqSymbol(input) {
+      let s = (input || '').trim();
+      if (!s) return '';
+      s = s.replace(/[Ａ-Ｚａ-ｚ０-９．]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+      s = s.replace(/(株式会社|（株）|ホールディングス|ＨＤ|HD|グループ)$/i, '').trim();
+      if (jpNameToCode[s]) return jpNameToCode[s];
+      const lower = s.toLowerCase();
+      if (enNameToCode[lower]) return enNameToCode[lower];
+      for (const [k, v] of Object.entries(jpNameToCode)) {
+        if (s.startsWith(k)) return v;
+      }
+      if (/^\^/.test(s)) return s.toLowerCase();
+      if (/\.(us|jp|de|uk|pl|hk)$/i.test(s)) return s.toLowerCase();
+      if (/\.t$/i.test(s)) return s.replace(/\.t$/i, '.jp').toLowerCase();
+      if (/^\d{4,5}$/.test(s)) return `${s}.jp`.toLowerCase();
+      return `${lower}.us`;
+    }
+
+    async function fetchFromStooq() {
+      const raw = (document.getElementById('symbolInput').value || '').trim();
+      if (!raw) {
+        errDiv.textContent = '[WARN] シンボルを入れてください（例：トヨタ / 7203 / ^NKX）';
+        return;
+      }
+      const sym = normalizeToStooqSymbol(raw);
+
+      const direct = [
+        `https://stooq.com/q/d/l/?s=${encodeURIComponent(sym)}&i=m`,
+        `https://stooq.pl/q/d/l/?s=${encodeURIComponent(sym)}&i=m`,
+      ];
+      const proxy = [
+        `https://corsproxy.io/?${encodeURIComponent(`http://stooq.com/q/d/l/?s=${sym}&i=m`)}`,
+        `https://api.allorigins.win/raw?url=${encodeURIComponent('https://stooq.com/q/d/l/?s=' + sym + '&i=m')}`
+      ];
+
+      try {
+        const csv = await fetchCSVResilient([...direct, ...proxy], { attempts: 3, timeoutMs: 8000 });
+        parseCsvFromText(csv, `Stooq:${sym}`);
+      } catch (e) {
+        Log.error('FETCH-ERROR', { msg: e.message });
+        errDiv.textContent = `[FETCH-ERROR] ${e.message}`;
+      }
+    }
+
+    function parseStooqMonthlyCSV(csv) {
+      const lines = csv.trim().split(/\r?\n/);
+      const header = lines[0].split(',');
+      const idxDate  = header.findIndex(h => /date/i.test(h));
+      const idxClose = header.findIndex(h => /close/i.test(h));
+      if (idxDate < 0 || idxClose < 0) throw new Error('必要列が見つかりません');
+
+      const rows = lines.slice(1).map(line => {
+        const v = line.split(',');
+        const d = new Date(v[idxDate] + 'T00:00:00Z');
+        const p = parseFloat(v[idxClose]);
+        return (isFinite(d) && Number.isFinite(p)) ? { date: d, price: p } : null;
+      }).filter(Boolean).sort((a,b)=>a.date-b.date);
+      return rows;
+    }
+
+    // 予測
+    function runForecast() {
+        if (!isRealDataMode || !estimatedState) {
+            errDiv.textContent = '[WARN] 実データを読み込み、分析を実行した後に予測を行ってください。';
+            return;
+        }
+        const h = parseInt(forecastH.value, 10);
+        const lastDate = realData.dates[realData.dates.length - 1];
+        runForecastUntil(lastDate.getUTCFullYear(), lastDate.getUTCMonth() + 1 + h);
+    }
+    
+    // 修正：予測でのメモリ使用量を最適化
+    function runForecastUntil(targetYear = 2050, targetMonth = 12) {
+        if (!isRealDataMode || !estimatedState) {
+            errDiv.textContent = '[WARN] 実データを読み込み、分析を実行した後に予測を行ってください。';
+            return;
+        }
+
+        const originalSubHeader = subHeaderText.textContent;
+        const symbol = document.getElementById('symbolInput').value || 'データ';
+        subHeaderText.textContent = `${symbol.toUpperCase()}の${targetYear}年まで予測を計算中... しばらくお待ちください...`;
+        runPauseBtn.disabled = true;
+        forecastBtn.disabled = true;
+        forecast2050Btn.disabled = true;
+
+        setTimeout(() => {
+            try {
+                const p = readParamsFromUI();
+                const lastDate = realData.dates[realData.dates.length - 1];
+
+                const target = new Date(Date.UTC(targetYear, targetMonth - 1, 1));
+                const months = (target.getUTCFullYear() - lastDate.getUTCFullYear()) * 12 + (target.getUTCMonth() - lastDate.getUTCMonth());
+                
+                if (months <= 0) {
+                    errDiv.textContent = '[WARN] データ最終日が既にターゲット以降です。';
+                    return;
+                }
+
+                // 修正：メモリ効率化のため、パス数を動的に調整
+                const n_paths = Math.min(100, Math.max(20, Math.floor(10000 / months)));
+                
+                const forecastData = { median: [], upper: [], lower: [] };
+                
+                // 修正：バッチ処理でメモリ使用量を削減
+                const batchSize = 10;
+                const batches = Math.ceil(n_paths / batchSize);
+                
+                for (let batch = 0; batch < batches; batch++) {
+                    const batchPaths = [];
+                    const currentBatchSize = Math.min(batchSize, n_paths - batch * batchSize);
+                    
+                    for (let i = 0; i < currentBatchSize; i++) {
+                        let s = { ...estimatedState };
+                        const path = [];
+                        for (let j = 0; j < months; j++) {
+                            currentMacro = { pi:0, rf:0, sp:0, g:0, earn:estimatedState.logS_core }; 
+                            s = simulate(s, p);
+                            // 修正：観測価格はlogS_core + bとして計算
+                            path.push(s.logS_core + s.b);
+                        }
+                        batchPaths.push(path);
+                    }
+                    
+                    // バッチごとに分位数を計算してメモリを解放
+                    if (batch === 0) {
+                        // 初回バッチで配列を初期化
+                        for (let j = 0; j < months; j++) {
+                            const d = new Date(Date.UTC(lastDate.getUTCFullYear(), lastDate.getUTCMonth() + j + 1, 1));
+                            const vals = batchPaths.map(path => Math.exp(path[j])).sort((a, b) => a - b);
+                            const at = (q) => vals[Math.max(0, Math.min(vals.length - 1, Math.floor(q * (vals.length - 1))))];
+                            forecastData.median.push({ x: d.getTime(), y: at(0.50) });
+                            forecastData.upper.push({ x: d.getTime(), y: at(0.975) });
+                            forecastData.lower.push({ x: d.getTime(), y: at(0.025) });
+                        }
+
+                    } else {
+                        // 後続バッチは既存の分位数と統合
+                        for (let j = 0; j < months; j++) {
+                            const newVals = batchPaths.map(path => Math.exp(path[j]));
+                            const existingMedian = forecastData.median[j].y;
+                            const existingUpper = forecastData.upper[j].y;
+                            const existingLower = forecastData.lower[j].y;
+                            
+                            // 分位数は過去の推定値を混ぜず「実サンプル」だけで推定する（有界レザバー）
+if (!forecastReservoir[j]) forecastReservoir[j] = [];
+forecastReservoir[j].push(...newVals);
+// 上限を超えたらランダム間引き（Reservoir Sampling）
+const CAP = 2000;
+if (forecastReservoir[j].length > CAP) {
+  const drop = forecastReservoir[j].length - CAP;
+  for (let k = 0; k < drop; k++) {
+    const idx = Math.floor(Math.random() * forecastReservoir[j].length);
+    forecastReservoir[j].splice(idx, 1);
+  }
+}
+const sorted = forecastReservoir[j].slice().sort((a,b)=>a-b);
+const at = (q) => sorted[Math.max(0, Math.min(sorted.length-1, Math.floor(q * (sorted.length-1))))];
+forecastData.median[j].y = at(0.50);
+forecastData.upper[j].y  = at(0.975);
+forecastData.lower[j].y  = at(0.025);
+
+                        }
+                    }
+                }
+
+                addForecastToChart(forecastData);
+
+            } catch (e) {
+                console.error(e);
+                errDiv.textContent = `[FORECAST-ERROR] ${e.message||e}`;
+            } finally {
+                subHeaderText.textContent = originalSubHeader;
+                runPauseBtn.disabled = false;
+                forecastBtn.disabled = false;
+                forecast2050Btn.disabled = false;
+            }
+        }, 50);
+    }
+
+    function parseDateLoose(s) {
+      if (!s) return null;
+      s = String(s).trim();
+      let m = s.match(/^(\d{4})[-\/\.](\d{1,2})[-\/\.](\d{1,2})$/);
+      if (m) { const [_, Y, M, D] = m.map(Number); const d = new Date(Date.UTC(Y, M - 1, D)); return isNaN(d) ? null : d; }
+      m = s.match(/^(\d{4})[-\/\.](\d{1,2})$/);
+      if (m) { const [_, Y, M] = m.map(Number); const d = new Date(Date.UTC(Y, M - 1, 1)); return isNaN(d) ? null : d; }
+      m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+      if (m) { const Y=Number(m[1]), M=Number(m[2]), D=Number(m[3]); const d = new Date(Date.UTC(Y, M - 1, D)); return isNaN(d) ? null : d; }
+      m = s.match(/^(\d{4})$/);
+      if (m) { const Y = Number(m[1]); const d = new Date(Date.UTC(Y, 0, 1)); return isNaN(d) ? null : d; }
+      const d = new Date(s);
+      if (String(d) === 'Invalid Date') return null;
+      return new Date(d.getTime() + d.getTimezoneOffset() * 60000);
+    }
+    
+    function parseCsvFromText(csv, sourceLabel='CSV') {
+      const firstLine = (csv.split(/\r?\n/)[0] ?? '').replace(/^\uFEFF/, '');
+      const sep = detectSep(firstLine);
+      const header = splitSmart(firstLine, sep);
+      const lines = csv.split(/\r?\n/).slice(1).filter(line => line.trim() !== '');
+
+      if (lines.length === 0) {
+        errDiv.textContent = '[WARN] CSVが空か、ヘッダのみです。'; return;
+      }
+
+      const norm = h => String(h).replace(/\s+/g,'').toLowerCase();
+      const idxDate = header.findIndex(h => /(date|日付)/i.test(norm(h)));
+      const idxCloseLike = (() => {
+        const byName = header.findIndex(h => /(adj\s*)?close|終値/i.test(norm(h)));
+        if (byName >= 0) return byName;
+        const sample = (line => splitSmart(line, sep))(lines[0] ?? '');
+        for (let i = 1; i < sample.length; i++) {
+          const raw = String(sample[i] ?? '').replace(/,/g,'').replace(/\s/g,'');
+          if (/^[+-]?\d+(\.\d+)?$/.test(raw)) return i;
+        }
+        return -1;
+      })();
+
+      try {
+        logCsvColumnDecision({ date: idxDate, price: idxCloseLike });
+      } catch(_){}
+
+      const pickPrice = (vals) => {
+        const candIdx = [idxCloseLike, 5, 4, 1].filter(i => i >= 0 && i < vals.length);
+        for (const i of candIdx) {
+          const n = parseFloat(String(vals[i]).replace(/,/g,'').replace(/\s/g,''));
+          if (Number.isFinite(n) && n > 0) return n;
+        }
+        return NaN;
+      };
+
+      try {
+        const dbg = lines.slice(0, 5).map((ln, i) => {
+          const v = splitSmart(ln, sep);
+          const dtStr = (idxDate >= 0 ? v[idxDate] : v[0]) ?? '';
+          const pxRaw = (idxCloseLike >= 0 ? v[idxCloseLike] : '') ?? '';
+          const px = pickPrice(v);
+          return `#${i+1} | date=${JSON.stringify(dtStr)} | priceRaw=${JSON.stringify(pxRaw)} | parsed=${px}`;
+        }).join(' | ');
+        errDiv.textContent = `[PARSE-DBG:${sourceLabel}] sep=${JSON.stringify(sep)}, dateIdx=${idxDate}, priceIdx=${idxCloseLike} :: ${dbg}`;
+      } catch (e) { errDiv.textContent = `[PARSE-DBG-FAIL] ${e.message}`; }
+
+      let tempData = [];
+      lines.forEach(line => {
+        const values = splitSmart(line, sep);
+        const dateStr = (idxDate >= 0) ? values[idxDate] : values[0];
+        const date = parseDateLoose(dateStr);
+        const price = pickPrice(values);
+        if (date && Number.isFinite(price)) tempData.push({ date, price });
+      });
+
+      if (tempData.length < 2) {
+        errDiv.textContent = '[WARN] 有効な日時・価格を抽出できませんでした。'; return;
+      }
+
+      const grouped = new Map();
+      for (const item of tempData) {
+        const ym = `${item.date.getUTCFullYear()}-${String(item.date.getUTCMonth() + 1).padStart(2, '0')}`;
+        const prev = grouped.get(ym);
+        if (!prev || item.date > prev.date) grouped.set(ym, item);
+      }
+      const monthlyData = [...grouped.values()].sort((a, b) => a.date - b.date);
+
+      try { validateTimeseries(monthlyData); } catch(_){}
+
+      realData = { dates: [], prices: [], rvs: [], annualizedRvs: [] };
+      for (let i = 0; i < monthlyData.length; i++) {
+        realData.dates.push(monthlyData[i].date);
+        realData.prices.push(monthlyData[i].price);
+        if (i > 0) {
+          const lr = Math.log(monthlyData[i].price) - Math.log(monthlyData[i - 1].price);
+          const mv = lr * lr;
+          realData.rvs.push(mv);
+          realData.annualizedRvs.push(Math.sqrt(mv * 12));
+        } else {
+          realData.rvs.push(0);
+          realData.annualizedRvs.push(0);
+        }
+      }
+
+      dt = 1/12;
+      isRealDataMode = true;
+      if (isRunning) toggleRun();
+      runPauseBtn.textContent = '分析開始';
+      document.querySelectorAll('.param-slider').forEach(s => { s.disabled = false; s.style.opacity = '1'; });
+      subHeaderText.textContent = `読み込みデータ: ${sourceLabel} (月次)`;
+      initForMode();
+      sliderContainer.classList.remove('hidden');
+      const maxIdx = realData.dates.length - 1;
+      [startDateSlider.max, endDateSlider.max] = [maxIdx, maxIdx];
+      [startDateSlider.value, endDateSlider.value] = [0, maxIdx];
+      followTail = true;
+      updateSliderLabels();
+      updateChartZoom();
+      recomputeFullAnalysis();
+    }
+
+    function pushBiasBandsPoint(ms, b, P) {
+      const cb = charts?.bias; if (!cb) return;
+      const var_b = getVarB(P);
+      const sb = Math.sqrt(var_b||0);
+      const ds = cb.data.datasets;
+      if (!ds?.length || ds.length < 5) return;
+      ds[0].data.push({ x: ms, y: b });
+      ds[1].data.push({ x: ms, y: b - 2*sb });
+      ds[2].data.push({ x: ms, y: b + 2*sb });
+      const allB = ds[0].data.map(d=>Number(d?.y)||0);
+      const q = rollingQuantiles(allB, 120, 0.15, 0.85);
+      ds[3].data.push({ x: ms, y: (q.low ?? null) });
+      ds[4].data.push({ x: ms, y: (q.high ?? null) });
+    }
+    
+    function updateMispricingMeter(b, P) {
+      const bar = document.getElementById('mispricingBar');
+      const label = document.getElementById('mispricingPct');
+      const conf = document.getElementById('mispricingConf');
+      if (!bar || !label || !conf) return;
+      const pct = (Math.exp(b) - 1) * 100;
+      const sigma_b = Math.sqrt(getVarB(P)||0);
+      const z = sigma_b>0 ? Math.abs(b)/sigma_b : 0;
+      const clipPct = clamp(pct, -50, 50);
+      const ratio = (clipPct + 50) / 100;
+      bar.style.width = `${Math.round(ratio*100)}%`;
+      bar.className = 'h-3';
+      bar.classList.add(pct > 3 ? 'bg-rose-500' : (pct < -3 ? 'bg-sky-500' : 'bg-slate-500'));
+      label.textContent = `${pct.toFixed(2)}%`;
+      conf.textContent = (z >= 2 ? '信頼度: 高(>|2σ|)' : (z >= 1 ? '信頼度: 中(>|1σ|)' : '信頼度: 低(<1σ)'));
+    }
+
+    function updateInnovSummary(){
+      const s = charts?.resid?.data?.datasets?.[0]?.data;
+      if (!Array.isArray(s) || s.length < 13) return;
+      const last = s.slice(-12).map(d => Number(d?.y)/100).filter(Number.isFinite);
+      if (last.length < 3) return;
+      const mu = last.reduce((a,b)=>a+b,0)/last.length;
+      const sd = Math.sqrt(last.reduce((a,b)=>a+(b-mu)*(b-mu),0)/(last.length-1));
+      const xs = last.slice(1), ys = last.slice(0,-1);
+      const mx = xs.reduce((a,b)=>a+b,0)/xs.length, my = ys.reduce((a,b)=>a+b,0)/ys.length;
+      const cov = xs.reduce((a,xi,i)=>a+(xi-mx)*(ys[i]-my),0)/(xs.length-1);
+      const sx = Math.sqrt(xs.reduce((a,xi)=>a+(xi-mx)*(xi-mx),0)/(xs.length-1));
+      const sy = Math.sqrt(ys.reduce((a,yi)=>a+(yi-my)*(yi-my),0)/(ys.length-1));
+      const rho1 = cov/((sx||1e-6)*(sy||1e-6));
+      const el = document.getElementById('innovSummary');
+      if (el) el.textContent = `直近12件: 残差sd ${sd.toFixed(4)} / lag1 ${rho1.toFixed(2)}`;
+    }
+
+    function recomputeFullAnalysis() {
+        if (!isRealDataMode || realData.prices.length < 2) return;
+        if (!charts.price?.data?.datasets?.[5] || !charts.bias?.data?.datasets?.[4]) {
+            setupRealDataCharts();
+        }
+
+        Object.values(charts).forEach(chart => chart.data.datasets.forEach((ds, i) => {
+            if (chart.canvas.id === 'priceChart' || chart.canvas.id === 'volChart') {
+                if (i > 0) ds.data = [];
+            } else {
+                ds.data = [];
+            }
+        }));
+
+        if (charts.price) {
+            charts.price.data.datasets = charts.price.data.datasets.filter(
+              ds => !(ds.label === '予測中央値' || ds.label === '_予測上限' || ds.label === '_予測下限')
+            );
+        }
+
+        resetNISSeries();
+        resetDrawdownPeak();
+
+        const p = readParamsFromUI();
+        const alpha = getAlpha();
+        const n = realData.prices.length;
+
+        // 修正：初期状態の一貫性を保つ
+        let m = [
+            Math.log(realData.prices[0]), // logS_core
+            Math.max(1e-6, realData.rvs.find(v=>v>0) || p.theta_v), // v
+            0.2, // x
+            0.0  // b
+        ];
+        let P = [[0.10,0,0,0],[0,0.04,0,0],[0,0,0.10,0],[0,0,0,0.10]];
+
+        const d0 = realData.dates[0].getTime();
+        // 修正：初期表示価格はlogS_core + b
+        charts.price.data.datasets[1].data.push({x:d0, y:Math.exp(m[0] + m[3])});
+        charts.vol.data.datasets[1].data.push({x:d0, y:Math.sqrt(m[1])});
+        charts.investor.data.datasets[0].data.push({x:d0, y:m[2]});
+        charts.bias.data.datasets[0].data.push({x:d0, y:m[3]});
+
+        pushDrawdownPoint(d0, Math.exp(m[0] + m[3]));
+
+        for (let t = 1; t < n; t++) {
+            try {
+                const mktDate = realData.dates[t];
+                const ms = mktDate.getTime();
+                currentMacro = getMacroAt(mktDate);
+                let log_price_obs = Math.log(realData.prices[t]);
+                if ((toggleDeflate?.checked ?? true) && macro.dates.length) {
+                    let k = -1;
+                    for (let i = macro.dates.length - 1; i >= 0; i--) {
+                      if (macro.dates[i].getTime() <= mktDate.getTime()) { k = i; break; }
+                    }
+                    if (k < 0) k = 0;
+                    const cpi = macro.cpi[k];
+                    if (cpi > 0) log_price_obs = log_price_obs - Math.log(cpi/100);
+                }
+                
+                const pred = UKF.predict(m, P, dt, p);
+
+                if (!pred || !pred.m) {
+                    Log.warn(`Prediction failed at step t=${t}. Skipping.`);
+                    continue;
+                }
+                
+                const R_base = scheduledR({ v: pred.m[1] }, p);
+                const R_alpha = scaleMatrix(R_base, Math.pow(alpha, 2));
+                
+                const proj1 = UKF.projectObs(pred.m, pred.P, dt, p, R_alpha);
+                const mu1 = proj1.z[0];
+                const rv_obs = (realData.annualizedRvs && Number.isFinite(realData.annualizedRvs[t])) ? realData.annualizedRvs[t] : NaN;
+
+                const residP = log_price_obs - mu1;
+                let residV = NaN;
+                if (Number.isFinite(rv_obs) && proj1.z.length > 1) {
+                    residV = rv_obs - proj1.z[1];
+                }
+                
+                if (Number.isFinite(residP)) {
+                    innovEWMA.price = Math.max(1e-6, 0.90 * innovEWMA.price + 0.10 * (residP * residP));
+                    charts.resid.data.datasets[0].data.push({ x: ms, y: residP * 100 });
+                    recordNIS(ms, proj1.S, residP, residV);
+                }
+                if (Number.isFinite(residV)) {
+                    innovEWMA.vol = Math.max(1e-8, 0.90 * innovEWMA.vol + 0.10 * (residV * residV));
+                }
+                
+                const cR = 0.6;
+                let R_eff;
+                if (Number.isFinite(rv_obs) && proj1.z.length > 1) {
+                    R_eff = [
+                      [ Math.max(R_alpha[0][0], cR * innovEWMA.price, 1e-6), 0 ],
+                      [ 0, Math.max(R_alpha[1][1], cR * innovEWMA.vol, 1e-8) ]
+                    ];
+                } else {
+                    R_eff = [ [ Math.max(R_alpha[0][0], cR * innovEWMA.price, 1e-6) ] ];
+                }
+                
+                const residVec = (Array.isArray(R_eff[0]) && Number.isFinite(residV)) ? [residP, residV] : [residP];
+                const R_used = applyRobustAndCalib(R_eff, proj1.S, residVec);
+                
+                const S_eff_val = Math.max(1e-12, proj1.S[0][0] - R_alpha[0][0] + R_used[0][0]);
+                let s1 = Math.sqrt(S_eff_val);
+                s1 = Math.min(s1, 0.35);
+                
+                if (Number.isFinite(residP)) {
+                  updateCalibration(Math.abs(residP) <= 1.96 * s1 ? 1 : 0);
+                }
+                
+                charts.price.data.datasets[2].data.push({ x: ms, y: Math.exp(mu1) });
+                charts.price.data.datasets[3].data.push({ x: ms, y: Math.exp(mu1 - 2 * s1) });
+                charts.price.data.datasets[4].data.push({ x: ms, y: Math.exp(mu1 + 2 * s1) });
+                
+                const step3 = safeNStepsPredict(pred.m, pred.P, 3, dt, p);
+                const proj3 = UKF.projectObs(step3.m, step3.P, dt, p, Array.isArray(R_used[0]) ? R_used : [ [ R_used[0][0] ] ]);
+                charts.price.data.datasets[5].data.push({ x: ms, y: Math.exp(proj3.z[0]) });
+                
+                const z_obs = (Array.isArray(R_used[0]) && Number.isFinite(rv_obs)) ? [ log_price_obs, rv_obs ] : [ log_price_obs ];
+                const upd = safeUpdateWithGate(pred.m, pred.P, z_obs, dt, p, R_used);
+                if (upd && upd.m && upd.P && upd.m.every(Number.isFinite)) {
+                    m = upd.m.slice();
+                    P = upd.P;
+                } else {
+                    Log.warn(`Filter update failed at step t=${t}. Carrying forward prediction.`);
+                    m = pred.m.slice();
+                    P = pred.P;
+                }
+                
+                m[1] = Math.max(1e-8, Math.min(m[1], 1.0)); // ボラティリティ上限を50%に制限
+                m[2] = Math.max(0, Math.min(m[2], 1));
+                m[3] = Math.max(-10, Math.min(m[3], 10));
+                for (let idx = 0; idx < P.length; idx++) {
+                  if (P[idx][idx] < 1e-12) P[idx][idx] = 1e-12;
+                }
+                
+                // 修正：観測価格はlogS_core + bとして表示
+                charts.price.data.datasets[1].data.push({x:ms,y:Math.exp(m[0] + m[3])});
+                charts.vol.data.datasets[1].data.push({x:ms,y:Math.sqrt(Math.max(m[1],0))});
+                charts.investor.data.datasets[0].data.push({x:ms,y:m[2]});
+                
+                pushBiasBandsPoint(ms, m[3], P);
+                pushDrawdownPoint(ms, Math.exp(m[0] + m[3]));
+
+            } catch (e) {
+                Log.error(`Fatal error in analysis loop at t=${t}. Halting.`, e);
+                errDiv.textContent = `[ERROR] ${e.message}`;
+                break;
+            }
+        }
+
+        // 修正：最終状態の一貫性を保つ
+        estimatedState = { logS_core: m[0], v: m[1], x: m[2], b: m[3] };
+        covarianceMatrixP = P; 
+        time = n; 
+        followTail = true;
+
+        const last = realData.dates[n-1]?.getTime();
+        if (last) Object.values(charts).forEach(c => c.options.scales.x.max = last);
+        
+        try { charts.nis?.update(); } catch(e) {}
+        try { charts.dd?.update(); } catch(e) {}
+        Object.values(charts).forEach(c => c.update('none'));
+        
+        if (n > 1) {
+            updateMispricingMeter(estimatedState.b, covarianceMatrixP);
+            updateInnovSummary();
+        }
+    
+        updateSharpeChartFromPriceChart();
+    }
+
+    function normalRandom() { 
+        let u=0,v=0;
+        while(u===0)u=Math.random();
+        while(v===0)v=Math.random();
+        return Math.sqrt(-2.0*Math.log(u))*Math.cos(2.0*Math.PI*v); 
+    }
+    
+    function multiplyMatrix(A,B){
+        const rA=A.length,cA=A[0].length,rB=B.length,cB=B[0].length;
+        if(cA!==rB)return null;
+        const C=Array(rA).fill(0).map(()=>Array(cB).fill(0));
+        for(let i=0;i<rA;i++)for(let j=0;j<cB;j++)for(let k=0;k<cA;k++)C[i][j]+=A[i][k]*B[k][j];
+        return C;
+    }
+    
+    function multiplyMatrixVector(A,v){
+        const r=A.length,c=A[0].length;
+        const res=Array(r).fill(0);
+        for(let i=0;i<r;i++)for(let j=0;j<c;j++)res[i]+=A[i][j]*v[j];
+        return res;
+    }
+    
+    function transpose(A){return A[0].map((_,cI)=>A.map(r=>r[cI]));}
+    function addMatrix(A,B){return A.map((r,i)=>r.map((v,j)=>v+B[i][j]));}
+    function subtractMatrix(A,B){return A.map((r,i)=>r.map((v,j)=>v-B[i][j]));}
+    function scaleMatrix(A,s){return A.map(r=>r.map(v=>v*s));}
+    
+    // 修正：2x2逆行列の堅牢性向上
+    function inv2x2(A){
+      let a = A[0][0], b = A[0][1], c = A[1][0], d = A[1][1];
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const det = a * d - b * c;
+        if (Math.abs(det) > 1e-18) {
+          return [ [ d / det, -b / det ], [ -c / det, a / det ] ];
+        }
+        const jitter = Math.pow(10, -12 + attempt * 1.5);
+        a += jitter;
+        d += jitter;
+      }
+      Log.warn('inv2x2 failed: matrix too singular');
+      return null;
+    }
+</script>
+
+<script>
+/* ===== UX Enhancement Pack v1 ===== */
+(function(){
+  const STYLE_ID = 'ux-enhancement-styles';
+  if (!document.getElementById(STYLE_ID)) {
+    const st = document.createElement('style');
+    st.id = STYLE_ID;
+    st.textContent = `
+      .chart-toolbar {
+        display:flex; gap:.4rem; position:absolute; right:.75rem; top:.5rem; z-index:5;
+      }
+      .chart-toolbar button {
+        background:#0f172a; color:#e2e8f0; border:1px solid #334155; border-radius:.5rem;
+        padding:.25rem .5rem; font-size:.75rem; line-height:1; cursor:pointer;
+      }
+      .chart-toolbar button:hover { background:#1e293b; border-color:#475569; }
+      .chart-wrapper { position:relative; }
+      .chart-help {
+        position:absolute; left:.75rem; bottom:.5rem; background:rgba(2,6,23,.85);
+        color:#cbd5e1; padding:.35rem .5rem; border-radius:.5rem; border:1px solid #334155;
+        font-size:.7rem; display:none; z-index:4;
+      }
+      .chart-wrapper.show-help .chart-help{ display:block; }
+      .full-modal .modal-content{ width:96vw !important; height:94vh !important; }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function ensureAnnotationLoaded(){
+    try{
+      const has = !!(window.Chart && Chart.registry && Chart.registry.plugins.get('annotation'));
+      return has;
+    }catch(e){ return false; }
+  }
+
+  function addToolbar(wrapper, chartKey){
+    if (!wrapper || wrapper.querySelector('.chart-toolbar')) return;
+    const bar = document.createElement('div');
+    bar.className = 'chart-toolbar';
+    const btnReset = document.createElement('button');
+    btnReset.textContent = 'ズームリセット';
+    btnReset.title = 'ズームとパンを初期化';
+    const btnPNG = document.createElement('button');
+    btnPNG.textContent = 'PNG保存';
+    btnPNG.title = 'このグラフを画像として保存';
+    const btnHelp = document.createElement('button');
+    btnHelp.textContent = '操作ヒント';
+    btnHelp.title = '操作ガイドの表示/非表示';
+
+    bar.appendChild(btnReset); bar.appendChild(btnPNG); bar.appendChild(btnHelp);
+    wrapper.appendChild(bar);
+
+    const help = document.createElement('div');
+    help.className = 'chart-help';
+    help.textContent = 'ホイール: ズーム / ドラッグ: パン / ダブルクリック: ズームリセット / クリック: モーダル拡大';
+    wrapper.appendChild(help);
+
+    const chart = (window.charts||{})[chartKey];
+    if (chart){
+      btnReset.addEventListener('click', ()=>{
+        try { chart.resetZoom && chart.resetZoom(); } catch(e){}
+      });
+      btnPNG.addEventListener('click', ()=>{
+        try {
+          const a = document.createElement('a');
+          a.download = chartKey + '.png';
+          a.href = chart.toBase64Image();
+          a.click();
+        } catch(e){}
+      });
+    }
+    btnHelp.addEventListener('click', ()=> wrapper.classList.toggle('show-help'));
+  }
+
+  function enhanceAllCharts(){
+    document.querySelectorAll('.chart-container canvas').forEach(cv=>{
+      cv.addEventListener('dblclick', ()=>{
+        try{ const k=cv.closest('.chart-wrapper')?.dataset?.chartKey; const ch=(window.charts||{})[k]; ch&&ch.resetZoom&&ch.resetZoom(); }catch(e){}
+      });
+    });
+    try{
+      const wrappers = document.querySelectorAll('.chart-wrapper');
+      wrappers.forEach(w=>{
+        const key = w.dataset.chartKey;
+        addToolbar(w, key);
+      });
+    }catch(e){}
+  }
+
+  function hookModal(){
+    const modal = document.getElementById('chartModal');
+    const canvas = document.getElementById('modalChartCanvas');
+    if (!modal || !canvas) return;
+    canvas.addEventListener('dblclick', ()=>{
+      modal.classList.add('hidden');
+      modal.classList.remove('full-modal');
+    });
+    canvas.addEventListener('keydown', (ev)=>{
+      if (ev.key.toLowerCase() === 'f'){
+        modal.classList.toggle('full-modal');
+      }
+    });
+  }
+
+  function patchOpenModalToResetZoom(){
+    try{
+      const modal = document.getElementById('chartModal');
+      const orig = window.openModal;
+      window.openModal = function(chartKey){
+        try{
+          const ch = (window.charts||{})[chartKey];
+          ch && ch.resetZoom && ch.resetZoom();
+        }catch(e){}
+        return orig ? orig.apply(this, arguments) : undefined;
+      };
+    }catch(e){}
+  }
+
+  function patchLegendClick(){
+    try{
+      if (!window.charts) return;
+      Object.values(window.charts).forEach(ch=>{
+        if (!ch || !ch.options || !ch.options.plugins || !ch.options.plugins.legend) return;
+        const lg = ch.options.plugins.legend;
+        if (!lg.onClick){
+          lg.onClick = (e, legendItem, legend) => {
+            const index = legendItem.datasetIndex;
+            const ci = legend.chart;
+            const meta = ci.getDatasetMeta(index);
+            meta.hidden = meta.hidden === null ? !ci.data.datasets[index].hidden : null;
+            ci.update();
+          };
+        }
+      });
+    }catch(e){}
+  }
+
+  document.addEventListener('DOMContentLoaded', ()=>{
+    if (!ensureAnnotationLoaded()){
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1';
+      s.onload = ()=>{ /* noop */ };
+      document.head.appendChild(s);
+    }
+    let tries = 0;
+    const t = setInterval(()=>{
+      tries++;
+      if (tries === 1) {
+        enhanceAllCharts();
+        hookModal();
+      }
+      if (window.charts && Object.keys(window.charts).length){
+        patchLegendClick();
+        patchOpenModalToResetZoom();
+        clearInterval(t);
+      }
+      if (tries > 200) clearInterval(t);
+    }, 30);
+  });
+})();
+
+    // ローリングシャープレシオ
+    function _inferFrequencyDays(dates) {
+        if (!dates || dates.length < 3) return null;
+        const diffs = [];
+        for (let i = 1; i < dates.length; i++) {
+            const d1 = dates[i-1], d2 = dates[i];
+            if (d2 > d1) diffs.push((d2 - d1) / 86400000);
+        }
+        if (!diffs.length) return null;
+        diffs.sort((a,b)=>a-b);
+        const med = diffs[Math.floor(diffs.length/2)];
+        return med;
+    }
+    
+    function _sharpeParams(dates) {
+        const med = _inferFrequencyDays(dates);
+        if (!med || med <= 7) return { win: 252, scale: 252 };
+        return { win: 12, scale: 12 };
+    }
+    
+    function computeRollingSharpeFromSeries(series) {
+        try{
+            if (!series || series.length < 3) return { xs:[], ys:[] };
+            const xs = [], ys = [];
+            for (const p of series) {
+                const t = (p && typeof p.x !== 'undefined') ? new Date(p.x).getTime() : NaN;
+                const v = (p && typeof p.y === 'number') ? p.y : NaN;
+                if (Number.isFinite(t) && Number.isFinite(v) && (!xs.length || t > xs[xs.length-1])) {
+                    xs.push(t); ys.push(v);
+                }
+            }
+            if (xs.length < 3) return { xs:[], ys:[] };
+            const params = _sharpeParams(xs);
+            const win = Math.max(20, params.win|0);
+            const scale = params.scale;
+            const rets = [];
+            for (let i=1;i<ys.length;i++){
+                const r = Math.log(ys[i]/ys[i-1]);
+                rets.push(Number.isFinite(r) ? r : 0);
+            }
+            const outX = [], outY = [];
+            let sum = 0, sumsq = 0;
+            for (let i=0;i<rets.length;i++){
+                const r = rets[i];
+                sum += r; sumsq += r*r;
+                if (i >= win){
+                    const r_old = rets[i-win];
+                    sum -= r_old; sumsq -= r_old*r_old;
+                }
+                if (i >= win-1){
+                    const n = win;
+                    const mean = sum / n;
+                    const var_ = (sumsq - n*mean*mean) / (n-1);
+                    const sd = var_ > 0 ? Math.sqrt(var_) : 0;
+                    const sh = sd > 0 ? (mean * scale) / (sd * Math.sqrt(scale)) : NaN;
+                    if (Number.isFinite(sh)) {
+                        outX.push(xs[i+1]);
+                        outY.push(sh);
+                    }
+                }
+            }
+            return { xs: outX, ys: outY };
+        } catch(e){ 
+            Log.warn('computeRollingSharpeFromSeries error', e); 
+            return { xs:[], ys:[] }; 
+        }
+    }
+    
+    function updateSharpeChartFromPriceChart(){
+        try{
+            if (!window.charts || !charts.price || !charts.sharpe) return;
+            const ds0 = charts.price.data?.datasets?.[0]?.data || [];
+            const ds1 = charts.price.data?.datasets?.[1]?.data || [];
+            const baseSeries = (ds0 && ds0.length >= ds1.length ? ds0 : ds1);
+            const { xs, ys } = computeRollingSharpeFromSeries(baseSeries);
+            charts.sharpe.data.datasets[0].data = xs.map((t,i)=>({x:t, y:ys[i]}));
+            charts.sharpe.data.datasets[1].data = xs.map(t=>({x:t, y:1.0}));
+            charts.sharpe.update('none');
+        } catch(e){ 
+            Log.warn('updateSharpeChartFromPriceChart failed', e); 
+        }
+    }
+
+</script>
+
+
+<!-- ===== PDF-like Guide Overlay START ===== -->
+<style>
+/* Floating button */
+#guide-fab {
+  position: fixed; right: 16px; bottom: 16px; z-index: 60;
+  background:#111827; color:#e5e7eb; border:1px solid #374151;
+  border-radius: 9999px; padding: 10px 14px; font-size: 14px; line-height:1;
+  box-shadow:0 6px 20px rgba(0,0,0,.35); cursor:pointer;
+}
+#guide-fab:hover { background:#0b1220; }
+
+/* Fullscreen overlay */
+#pdfGuideOverlay {
+  position: fixed; inset:0; z-index: 70; display:none;
+  background: #0b1220; color:#e5e7eb;
+}
+#pdfGuideOverlay.open { display:block; }
+#pdfGuideHeader {
+  position: sticky; top:0; display:flex; gap:8px; align-items:center; justify-content:space-between;
+  padding:10px 18px; background:rgba(2,6,23,.9); border-bottom:1px solid #1f2937;
+}
+#pdfGuideHeader .actions button{
+  background:#0f172a; color:#e5e7eb; border:1px solid #334155; border-radius:8px;
+  padding:8px 12px; font-size:13px; cursor:pointer;
+}
+#pdfGuideHeader .actions button:hover{ background:#1e293b; }
+
+#pdfDoc { 
+  margin: 0 auto; max-width: 900px; padding: 24px 28px 80px;
+}
+
+/* PDF-like typesetting */
+#pdfDoc h1{ font-size:28px; margin:12px 0 4px; line-height:1.25; }
+#pdfDoc h2{ font-size:20px; margin:22px 0 8px; border-left:4px solid #4f46e5; padding-left:10px; }
+#pdfDoc h3{ font-size:16px; margin:16px 0 6px; }
+#pdfDoc p { margin: 8px 0; line-height:1.9; }
+#pdfDoc ul, #pdfDoc ol { margin:8px 0 16px 22px; }
+#pdfDoc li { margin:4px 0; }
+.figure { background:#0b1220; border:1px solid #1f2a44; border-radius:10px; padding:10px 12px; margin:10px 0; }
+.figure .cap { font-size:12px; color:#93c5fd; margin-top:6px; }
+
+.callout { border-left:3px solid #22d3ee; background:#061126; padding:10px 12px; border-radius:8px; }
+.warn { border-left-color:#f43f5e; background:#1a0b13; }
+.tip { border-left-color:#10b981; background:#081711; }
+
+hr.sep { border:none; border-top:1px dashed #24314d; margin:18px 0; }
+
+.meta { color:#94a3b8; font-size:13px; }
+
+/* Two-column on wide screen */
+@media screen and (min-width: 1100px) {
+  #pdfDoc.two-col { column-count: 2; column-gap: 38px; }
+  #pdfDoc.two-col h2, #pdfDoc.two-col h3 { break-inside: avoid; }
+  #pdfDoc.two-col .figure, #pdfDoc.two-col .callout { break-inside: avoid; }
+}
+
+/* Print as PDF */
+@media print {
+  body * { visibility: hidden !important; }
+  #pdfGuideOverlay, #pdfGuideOverlay * { visibility: visible !important; }
+  #pdfGuideOverlay { position: static !important; }
+  #pdfGuideHeader { display:none !important; }
+  #pdfDoc { max-width: none; padding: 0; }
+  #pdfDoc.two-col { column-count: 2; column-gap: 16mm; }
+}
+@page {
+  size: A4;
+  margin: 16mm 16mm 16mm 18mm;
+}
+</style>
+
+<button id="guide-fab" title="解説（PDF風）を開く">📄 解説（PDF）</button>
+
+<div id="pdfGuideOverlay" aria-hidden="true">
+  <div id="pdfGuideHeader">
+    <div class="title">
+      <strong>個人開発経済分析シミュレータ — 解説書（PDF風）</strong>
+      <span class="meta">改訂: 2025-10-02</span>
+    </div>
+    <div class="actions">
+      <button id="guidePrintBtn">PDFに保存</button>
+      <button id="guideCloseBtn">閉じる</button>
+    </div>
+  </div>
+
+  <div id="pdfDoc" class="two-col" role="document">
+    <h1>個人開発経済分析シミュレータ — 使いこなしガイド</h1>
+    <p class="meta">目的：ダッシュボードの洗練されたレイアウトを保ちつつ、PDFとして印刷/保存できる文体で、モデルの思想と使い方を簡潔かつ体系的に提示する。</p>
+    <hr class="sep">
+
+    <h2>1. コンセプト（芯 × 仮面）</h2>
+    <p>観測される価格には、経済の<strong>実体（芯）</strong>と、市場参加者の<strong>心理（仮面）</strong>が重なって表れます。本ツールは、この二層構造を状態空間モデルで表現し、<em>観測から芯と仮面を逆算</em>して可視化します。</p>
+    <div class="callout tip">
+      <strong>コアの問い</strong> — 「今の価格はファンダメンタルズに照らして割高/割安か？」「相場の重さはどこから来ているか（実体/心理/不確実性）？」
+    </div>
+
+    <h2>2. 推定の仕組み（わかる言葉でUKF）</h2>
+    <p>非線形なダイナミクスを前提に、Unscented Kalman Filter（UKF）が「未来の仮説を立てる → 観測で修正する」を高速に反復します。難しい導出は不要で、分布の代表点（シグマ点）を関数に通すだけで、<em>非線形の歪みを過小評価しない</em>のが利点です。</p>
+    <div class="callout">
+      <strong>要点</strong> — EKFのような式の線形化は使わず、<em>統計的線形化</em>で誤差を抑える／実装が単純／局所線形の破綻に強い。
+    </div>
+
+    <h2>3. 画面の読み取り（図との対応）</h2>
+    <div class="figure">
+      <div><strong>図1</strong> 価格チャート（灰=観測、橙=予測、緑=更新、紫=先行見通し）</div>
+      <div class="cap">現実→仮説→更新の流れを一枚で把握。紫線からの乖離は将来の修正圧力。</div>
+    </div>
+    <div class="figure">
+      <div><strong>図2</strong> ボラティリティ（市場の熱量）</div>
+      <div class="cap">興奮/恐怖の温度計。モデル推定が実績に先行して立ち上がるときは水面下の変調サイン。</div>
+    </div>
+    <div class="figure">
+      <div><strong>図3</strong> 市場心理プレミアム（仮面）／ <strong>図4</strong> 情報投資家比率（理性）</div>
+      <div class="cap">バブル：図3プラス拡大×図4低下。底入れ：図3マイナス縮小×図4上昇。</div>
+    </div>
+    <div class="figure">
+      <div><strong>図5</strong> 残差（驚き）／ <strong>図6</strong> ドローダウン</div>
+      <div class="cap">残差の偏りはレジーム変更の手掛かり。深いドローダウンの縮小は底入れサイン。</div>
+    </div>
+    <div class="figure">
+      <div><strong>図7</strong> NIS（整合性）／ <strong>図8</strong> ローリングSharpe</div>
+      <div class="cap">NISは仮定と観測の整合テスト。Sharpeは補助指標で過信しない（期間依存/系列相関）。</div>
+    </div>
+
+    <h2>4. 実践シナリオ</h2>
+    <h3>シナリオA：バブルの兆候</h3>
+    <ul>
+      <li>図1 上昇トレンド / 図3 プラス拡大 / 図4 低下 / 図2 低位〜漸増</li>
+      <li>行動：<em>ポジションの軽量化／ヘッジ強化</em>。NISの外れ増加や残差の一方向化に注意。</li>
+    </ul>
+    <h3>シナリオB：底入れの兆し</h3>
+    <ul>
+      <li>図1 横ばい〜反発 / 図3 マイナス縮小 / 図4 上昇 / 図2 低下</li>
+      <li>行動：<em>段階的エントリー</em>。Sharpeの改善と残差sd低下を確認。</li>
+    </ul>
+
+    <h2>5. つまみ（パラメータ）で世界観を試す</h2>
+    <ul>
+      <li><strong>σb</strong>（心理ノイズ）↑ … 心理プレミアムの振れ幅が増える。</li>
+      <li><strong>κb</strong>（自浄速度）↑ … バブル/パニックが短命に。</li>
+      <li><strong>ξx</strong>（乖離への感応）↑ … 過熱/過剰な売りが是正されやすい。</li>
+      <li><strong>βr</strong>（金利感応の強さ）↓ … 金利上昇をよりネガティブに反映。</li>
+      <li><strong>ρ</strong>（価格×ボラ相関） … 価格下落時にボラが立つ度合い（推定では0固定可）。</li>
+    </ul>
+
+    <h2>6. 品質の監視（NISとSharpe）</h2>
+    <div class="callout">
+      <strong>NIS</strong> — 連続して閾値を越えるときは、<em>ノイズ設定や構造仮説の見直し</em>を検討。
+    </div>
+    <div class="callout warn">
+      <strong>Sharpeの注意</strong> — 期間の取り方や系列相関で<strong>見かけの良さ</strong>が出やすい。<em>補助指標</em>として使う。
+    </div>
+
+    <h2>7. 5ステップ運用フロー</h2>
+    <ol>
+      <li>価格CSV/マクロCSVを読み込み（CPI実質化ONを推奨）。</li>
+      <li>フィルタはUKF、フィットは「バランス」で初期化。</li>
+      <li>図3/図4/図6/図8を突き合わせて、相場の物語を仮説化。</li>
+      <li>NISで整合性チェック。外れが続くならパラメータ調整。</li>
+      <li>Sharpeは過信せず、決定は<em>複数図の合意</em>で。</li>
+    </ol>
+
+    <h2>付録A. 変数とパラメータ（意味の辞書）</h2>
+    <ul>
+      <li><strong>f</strong>（芯）, <strong>v</strong>（分散/温度）, <strong>x</strong>（情報投資家比率）, <strong>b</strong>（心理プレミアム）。</li>
+      <li><strong>γA/γB</strong>（タイプ別リスク回避）, <strong>κf</strong>（利益回帰）, <strong>κv/θv/θv1/σv</strong>（ボラ・ダイナミクス）。</li>
+      <li><strong>λ</strong>（タイプ切替）, <strong>ξx</strong>（乖離感応）, <strong>κb/ψb/σb</strong>（心理）, <strong>σx</strong>（理性ノイズ）。</li>
+      <li><strong>βπ/βr/βsp/βg</strong>（マクロ感応）, <strong>η</strong>（観測反映）, <strong>Q拡張</strong>（モデル自律性）。</li>
+    </ul>
+
+    <hr class="sep">
+    <p class="meta">この解説は画面の美観を損なわず、印刷するとA4二段組のPDFとして綺麗に出力されます。</p>
+  </div>
+</div>
+
+<script>
+(function(){
+  const openBtn = document.getElementById('guide-fab');
+  const overlay = document.getElementById('pdfGuideOverlay');
+  const closeBtn = document.getElementById('guideCloseBtn');
+  const printBtn = document.getElementById('guidePrintBtn');
+  if(openBtn && overlay && closeBtn && printBtn){
+    openBtn.addEventListener('click', ()=> overlay.classList.add('open'));
+    closeBtn.addEventListener('click', ()=> overlay.classList.remove('open'));
+    printBtn.addEventListener('click', ()=> window.print());
+  }
+})();
+</script>
+<!-- ===== PDF-like Guide Overlay END ===== -->
+
+</body>
+</html>
